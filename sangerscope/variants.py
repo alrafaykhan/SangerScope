@@ -85,6 +85,8 @@ class Variant:
         self.quality = "good"
         #: for heterozygous SNVs: "typical", "check" or "not typical" (sangerscope.peakshape)
         self.peak_shape = ""
+        #: sangerscope.acmg.AcmgResult, set when ACMG evidence was scored
+        self.acmg = None
         self.quality_notes: list[str] = []
         self.fwd_phred: int | None = None
         self.rev_phred: int | None = None
@@ -149,6 +151,10 @@ class Variant:
             "variant_fraction": "" if self.variant_fraction is None else round(self.variant_fraction * 100),
             "genomic": self.genomic,
             "peak_shape": self.peak_shape,
+            "acmg_automated": self.acmg.label if self.acmg else "",
+            "acmg_criteria": self.acmg.codes if self.acmg else "",
+            "clinvar": self.acmg.clinvar if self.acmg else "",
+            "gnomad_af": "" if not self.acmg or self.acmg.gnomad_af is None else f"{self.acmg.gnomad_af:.6g}",
             "quality": self.quality,
             "quality_notes": "; ".join(self.quality_notes),
             "forward_phred": "" if self.fwd_phred is None else self.fwd_phred,

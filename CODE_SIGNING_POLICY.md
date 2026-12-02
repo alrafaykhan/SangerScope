@@ -26,4 +26,6 @@ sent anywhere. The program contacts other servers only in these cases:
   genome for the Franklin link: only the variant name (transcript and c. change) is sent.
   For intronic variants, a nearby coding position of the transcript and a short stretch of the
   public genome sequence are requested instead.
+- gnomAD and MyVariant.info, after the analysis of a human gene, for the automated ACMG
+  evidence: only the genome positions of the variants are sent.
 - ClinVar and Franklin, only when the user clicks the link of a variant.

@@ -25,7 +25,7 @@ from sangerscope.analysis import (
     Settings,
     load_trace,
 )
-from sangerscope import links, ncbi
+from sangerscope import acmg, links, ncbi
 from sangerscope.export import COLUMNS, alignment_blocks, to_delimited, to_html_report, to_json, to_pdf_report
 from sangerscope.pairing import pair_files
 from sangerscope.reference import Reference, ReferenceError
@@ -570,10 +570,71 @@ def variant_chips(variant) -> str:
     )
 
 
+@st.cache_data(show_spinner=False, max_entries=200)
+def acmg_data(transcript: str, specs: tuple, _reference) -> dict:
+    return acmg.gather(_reference, transcript, dict(specs))
+
+
+def score_acmg(result: Result) -> str:
+    """Attach automated ACMG evidence to the variants of a human result; returns a message or ""."""
+    transcript = acmg.human_transcript(result.reference)
+    for v in result.variants:
+        v.acmg = None
+    if not transcript or not result.variants:
+        return ""
+    specs = tuple(sorted((i, acmg.variant_spec(v)) for i, v in enumerate(result.variants)))
+    try:
+        data = acmg_data(transcript, specs, result.reference)
+    except acmg.AcmgError as ex:
+        return f"ACMG evidence could not be scored: {ex}. Check the internet connection."
+    acmg.apply(result.variants, result.reference, data)
+    missing = sum(1 for v in result.variants if v.acmg is None)
+    return f"{missing} variant(s) could not be placed on the genome, so they have no ACMG evidence." if missing else ""
+
+
+ACMG_COLOUR = {"Pathogenic": "#8a1c1c", "Likely pathogenic": "#b45309", "Uncertain significance": "#475569",
+               "Likely benign": "#1d4ed8", "Benign": "#14532d"}
+
+
+def acmg_box(variant) -> None:
+    result = variant.acmg
+    if result is None:
+        return
+    colour = ACMG_COLOUR.get(result.classification, "#475569")
+    rows = "".join(
+        f"<li><b>{c.code}</b> ({c.points:+d}): {c.reason}</li>" for c in result.criteria
+    ) or "<li>no automatically assessable criterion was met</li>"
+    extra = []
+    if result.clinvar:
+        extra.append(f"ClinVar: <b>{result.clinvar}</b>")
+    if result.gnomad_af is not None:
+        extra.append("gnomAD v4: " + ("absent" if result.gnomad_af == 0 else f"allele frequency {result.gnomad_af:.4%}"))
+    if result.revel is not None:
+        extra.append(f"REVEL {result.revel:.3f}")
+    st.markdown(
+        f'<div class="ss-variant" style="border-left-color:{colour}">'
+        f'<div class="sub">ACMG evidence (automated, partial)</div>'
+        f'<div class="name" style="color:{colour}">{result.label}</div>'
+        f'<ul style="margin:6px 0 4px 18px;padding:0;font-size:14px">{rows}</ul>'
+        + (f'<div class="sub">{" · ".join(extra)}</div>' if extra else "")
+        + "</div>",
+        unsafe_allow_html=True,
+    )
+    with st.expander("What the automated ACMG score does not include"):
+        st.markdown("  \n".join("• " + n for n in result.notes))
+        st.caption(
+            "Points follow Tavtigian et al. 2020 (supporting 1, moderate 2, strong 4, very strong 8; ≥10 pathogenic, "
+            "6–9 likely pathogenic, 0–5 uncertain, −1 to −6 likely benign, ≤−7 benign). REVEL thresholds from "
+            "Pejaver et al. 2022. This is a starting point for a qualified reviewer, not a final classification."
+        )
+
+
 def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
     variants = result.variants
     for message in result.messages:
         st.info(message.replace("\n", "  \n"))
+    if st.session_state.get("acmg_message"):
+        st.warning(st.session_state["acmg_message"])
     for q in result.trace_quality:
         if q.level == "poor":
             st.error(
@@ -633,6 +694,9 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
                         "Zygosity": ZYGOSITY.get(v.zygosity, v.zygosity),
                         "Signal quality": QUALITY[v.quality],
                         "Peak shape": PEAK_SHAPE.get(v.peak_shape, ""),
+                        **({"ACMG (automated)": v.acmg.label if v.acmg else "—",
+                            "ClinVar": (v.acmg.clinvar if v.acmg else "") or "—"}
+                           if any(x.acmg for x in variants) else {}),
                         "Found in": FOUND_IN.get(v.detected_in, v.detected_in),
                         "Can also be written as": v.to_dict()["equivalent_expressions"],
                     }
@@ -643,7 +707,8 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
                 "Click a row to look at that variant in the traces. Signal quality: 🟢 clean signal · "
                 "🟡 look at the trace before reporting · 🔴 do not report without repeating or confirming. "
                 "Peak shape (heterozygous SNVs): whether the double peak looks like a real heterozygote — two "
-                "co-centred peaks of normal shape, above the background, not colour bleed-through."
+                "co-centred peaks of normal shape, above the background, not colour bleed-through. "
+                "ACMG (automated): partial evidence only (variant type, gnomAD, REVEL); not a final classification."
             )
             event = st.dataframe(
                 table, width="stretch", hide_index=True, on_select="rerun", selection_mode="single-row", key="variant_table"
@@ -804,6 +869,7 @@ def show_variant(result: Result, variant) -> None:
         st.warning("**Check this variant in the trace before reporting it.**  \n" + "  \n".join("• " + n for n in variant.quality_notes))
     elif variant.quality_notes:
         st.caption("Note: " + "; ".join(variant.quality_notes))
+    acmg_box(variant)
     # directly above the trace pictures, where it is looked for
     y_zoom = peak_height_control("variant")
     column = variant.alignment_index
@@ -918,6 +984,8 @@ def batch_page() -> None:
                 "To check": sum(1 for v in result.variants if v.quality != "good"),
                 "Trace quality": QUALITY[worst],
             })
+            if acmg.human_transcript(reference):
+                score_acmg(result)
             for v in result.variants:
                 rows.append({"sample": pair.sample, **v.to_dict()})
             reports[pair.sample] = to_pdf_report(result, pair.forward or "", pair.reverse or "", pair.sample)
@@ -961,6 +1029,7 @@ def batch_page() -> None:
                                 "Sample": r["sample"], "Variant": r["variant"], "Protein effect": r["protein"],
                                 "Effect type": r["consequence"], "Zygosity": ZYGOSITY.get(r["zygosity"], r["zygosity"]),
                                 "Signal quality": QUALITY[r["quality"]], "Peak shape": PEAK_SHAPE.get(r["peak_shape"], ""),
+                                "ACMG (automated)": r["acmg_automated"] or "—", "ClinVar": r["clinvar"] or "—",
                                 "Found in": FOUND_IN.get(r["detected_in"], r["detected_in"]),
                             }
                             for r in listed
@@ -1060,8 +1129,13 @@ def main() -> None:
                 fwd = load_trace(fwd_file.getvalue(), settings, False, fwd_trim) if fwd_file else None
                 rev = load_trace(rev_file.getvalue(), settings, True, rev_trim) if rev_file else None
                 st.session_state["result"] = Analysis(reference, fwd, rev, settings).run()
-                st.session_state["signature"] = signature
-                st.session_state["names"] = (fwd_file.name if fwd_file else "", rev_file.name if rev_file else "")
+            if acmg.human_transcript(reference):
+                with st.spinner("Scoring ACMG evidence with gnomAD and REVEL…"):
+                    st.session_state["acmg_message"] = score_acmg(st.session_state["result"])
+            else:
+                st.session_state["acmg_message"] = ""
+            st.session_state["signature"] = signature
+            st.session_state["names"] = (fwd_file.name if fwd_file else "", rev_file.name if rev_file else "")
         except AnalysisError as ex:
             st.session_state.pop("result", None)
             with steps:

@@ -16,6 +16,7 @@ COLUMNS = [
     "variant", "protein", "zygosity", "type", "detected_in", "hit_count",
     "on_target", "reference_position", "equivalent_expressions",
     "consequence", "variant_fraction", "genomic", "peak_shape",
+    "acmg_automated", "acmg_criteria", "clinvar", "gnomad_af",
     "quality", "quality_notes", "forward_phred", "reverse_phred",
 ]
 
@@ -328,6 +329,10 @@ def to_pdf_report(result: Result, fwd_name: str = "", rev_name: str = "", sample
             facts.append(f"variant signal about {v.variant_fraction:.0%}")
         if v.peak_shape:
             facts.append(f"peak shape {v.peak_shape}")
+        if v.acmg:
+            facts.append(f"ACMG (automated, partial): {v.acmg.label} [{v.acmg.codes or 'no criteria met'}]")
+            if v.acmg.clinvar:
+                facts.append(f"ClinVar: {v.acmg.clinvar}")
         if v.genomic:
             facts.append(v.genomic)
         pdf.multi_cell(width, 5, _latin(" - ".join(f for f in facts if f)), new_x="LMARGIN", new_y="NEXT")
@@ -362,6 +367,9 @@ def to_pdf_report(result: Result, fwd_name: str = "", rev_name: str = "", sample
     pdf.set_font("Helvetica", "", 7.5)
     pdf.multi_cell(
         width, 3.8,
+        "ACMG (automated, partial): scored from the variant type, gnomAD frequency and REVEL only, with the point "
+        "system of Tavtigian et al. 2020; family, phenotype, functional and literature evidence is not included, "
+        "so it is not a final classification. "
         "Signal quality: Good = clean signal; Check = look at the trace before reporting; Poor = do not report without "
         "repeating the sequencing or confirming on the other strand. The rating is a guide, not a validated cut-off. "
         "Marks under the alignment: * difference from the reference, + agreement with low base quality. "

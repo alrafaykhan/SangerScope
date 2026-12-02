@@ -207,3 +207,104 @@ def genome_positions_from_reference(reference, transcript: str, kind: str, g1: i
     if not out:
         raise LinkError("the genome sequence around the variant does not match the reference")
     return out
+
+
+def _nearest_edge(reference, g: int) -> int:
+    best = None
+    for start, end in zip(reference.cdna_start, reference.cdna_end):
+        for edge in (start, end):
+            if best is None or abs(edge - g) < abs(best - g):
+                best = edge
+    return best
+
+
+def hg38_positions(reference, transcript: str, specs: dict) -> dict:
+    """hg38 positions (chromosome, pos, ref, alt; VCF style, left-aligned) of many variants at once.
+
+    specs maps a key to (kind, g1, g2, sequence) as for genome_positions_from_reference. Each variant is
+    counted from its nearest exon edge (the built-in references can differ from the current genome by
+    small changes deep in introns), one genome read checks all of them, and indels are normalised by NCBI.
+    Variants whose surroundings do not match the genome are left out.
+    """
+    if not specs:
+        return {}
+    ref_seq = reference.sequence.upper()
+    from concurrent.futures import ThreadPoolExecutor
+
+    edges = sorted({e for e in (_nearest_edge(reference, g1) for _, g1, _, _ in specs.values()) if e is not None})
+
+    def locate(edge: int):
+        try:
+            return edge, _anchor(reference, transcript, edge)[1].get("hg38")
+        except LinkError:
+            return edge, None
+
+    anchors: dict[int, tuple[str, int, int]] = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for edge, found in pool.map(locate, edges):
+            if found:
+                anchors[edge] = found
+    if not anchors:
+        raise LinkError("NCBI could not place the transcript on hg38")
+    accession = next(iter(anchors.values()))[0]
+    number = accession.split(".")[0].removeprefix("NC_").lstrip("0")
+    chromosome = _CHROMOSOMES.get(number)
+
+    def mapper(g: int):
+        edge = _nearest_edge(reference, g)
+        if edge not in anchors:
+            return None
+        _, p_anchor, strand = anchors[edge]
+        return (lambda x: p_anchor + strand * (x - edge)), strand
+
+    windows = {}
+    for key, (kind, g1, g2, sequence) in specs.items():
+        mapped = mapper(g1)
+        if mapped is None:
+            continue
+        genome, strand = mapped
+        lo_g, hi_g = min(g1, g2), max(g1, g2)
+        first_g, last_g = max(1, lo_g - VERIFY_FLANK), min(len(ref_seq), hi_g + VERIFY_FLANK)
+        windows[key] = (genome, strand, first_g, last_g)
+    if not windows:
+        return {}
+    ends = [genome(g) for genome, _, f, l in windows.values() for g in (f, l)]
+    a, b = min(ends), max(ends)
+    genome_seq = _genome_bases(accession, a, b)
+
+    def bases(x: int, y: int) -> str:
+        return genome_seq[x - a : y - a + 1]
+
+    out = {}
+    for key, (genome, strand, first_g, last_g) in windows.items():
+        x, y = sorted((genome(first_g), genome(last_g)))
+        expected = ref_seq[first_g - 1 : last_g]
+        if strand == -1:
+            expected = _revcomp(expected)
+        if bases(x, y) != expected:
+            continue
+        kind, g1, g2, sequence = specs[key]
+        lo, hi = sorted((genome(g1), genome(g2)))
+        sequence = sequence.upper() if strand == 1 else _revcomp(sequence.upper())
+        if kind == "snv":
+            out[key] = (chromosome, lo, bases(lo, lo), sequence)
+            continue
+        if kind == "deletion":
+            spdi = f"{accession}:{lo - 1}:{bases(lo, hi)}:"
+        elif kind == "delins":
+            spdi = f"{accession}:{lo - 1}:{bases(lo, hi)}:{sequence}"
+        elif kind == "insertion":
+            spdi = f"{accession}:{lo}::{sequence}"
+        elif kind == "duplication":
+            spdi = f"{accession}:{hi}::{bases(lo, hi)}"
+        else:
+            continue
+        try:
+            canonical = _get(f"spdi/{_quote(spdi)}/canonical_representative").get("data", {})
+            spdi = f"{canonical['seq_id']}:{canonical['position']}:{canonical['deleted_sequence']}:{canonical['inserted_sequence']}"
+            vcf = _get(f"spdi/{_quote(spdi)}/vcf_fields").get("data", {})
+        except (LinkError, KeyError):
+            continue
+        if vcf.get("pos") and vcf.get("ref"):
+            out[key] = (chromosome, int(vcf["pos"]), vcf["ref"], vcf["alt"])
+    return out
