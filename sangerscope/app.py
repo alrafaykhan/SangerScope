@@ -1037,11 +1037,13 @@ def batch_page() -> None:
                     st.dataframe(
                         pd.DataFrame([
                             {
-                                "Sample": r["sample"], "Exon/intron": r["exon_intron"] or "—",
+                                "Sample": r["sample"],
+                                **({"Exon/intron": r["exon_intron"] or "—"} if any(x["exon_intron"] for x in listed) else {}),
                                 "Variant": r["variant"], "Protein effect": r["protein"],
                                 "Effect type": r["consequence"], "Zygosity": ZYGOSITY.get(r["zygosity"], r["zygosity"]),
                                 "Signal quality": QUALITY[r["quality"]], "Peak shape": PEAK_SHAPE.get(r["peak_shape"], ""),
-                                "ACMG (automated)": r["acmg_automated"] or "—", "ClinVar": r["clinvar"] or "—",
+                                **({"ACMG (automated)": r["acmg_automated"] or "—", "ClinVar": r["clinvar"] or "—"}
+                                   if any(x["acmg_automated"] for x in listed) else {}),
                                 "Found in": FOUND_IN.get(r["detected_in"], r["detected_in"]),
                             }
                             for r in listed
