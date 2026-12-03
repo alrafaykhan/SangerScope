@@ -83,10 +83,12 @@ class Variant:
         self.variant_fraction: float | None = None
         # filled in by sangerscope.quality.assess
         self.quality = "good"
-        #: for heterozygous SNVs: "typical", "check" or "not typical" (sangerscope.peakshape)
+        #: for SNVs: "typical", "check" or "not typical" (sangerscope.peakshape)
         self.peak_shape = ""
         #: sangerscope.acmg.AcmgResult, set when ACMG evidence was scored
         self.acmg = None
+        #: "Exon 7", "Intron 7" (human RefSeq transcripts; set by sangerscope.exons)
+        self.exon_intron = ""
         self.quality_notes: list[str] = []
         self.fwd_phred: int | None = None
         self.rev_phred: int | None = None
@@ -138,6 +140,7 @@ class Variant:
 
     def to_dict(self) -> dict:
         return {
+            "exon_intron": self.exon_intron,
             "variant": self.hgvs,
             "protein": self.protein,
             "zygosity": self.zygosity,
@@ -153,6 +156,7 @@ class Variant:
             "peak_shape": self.peak_shape,
             "acmg_automated": self.acmg.label if self.acmg else "",
             "acmg_criteria": self.acmg.codes if self.acmg else "",
+            "acmg_source": self.acmg.source if self.acmg else "",
             "clinvar": self.acmg.clinvar if self.acmg else "",
             "gnomad_af": "" if not self.acmg or self.acmg.gnomad_af is None else f"{self.acmg.gnomad_af:.6g}",
             "quality": self.quality,

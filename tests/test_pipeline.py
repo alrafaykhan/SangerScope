@@ -174,7 +174,7 @@ def test_exports(synthetic):
     result = run(synthetic, [Edit(pos, pos + 1, alt)], REGION_EXON1)
     name = f"c.81{ref_base}>{alt}"
     tsv = to_delimited(result)
-    assert tsv.splitlines()[0].startswith("variant\tprotein\tzygosity")
+    assert tsv.splitlines()[0].startswith("exon_intron\tvariant\tprotein\tzygosity")
     assert name in tsv.splitlines()[1]
     assert name in to_json(result, "f.ab1", "r.ab1")
     report = to_html_report(result, "f.ab1", "r.ab1")
@@ -210,9 +210,9 @@ def test_command_line(synthetic, tmp_path, capsys):
     code = main(["batch", str(tmp_path / "manifest.csv"), "--out", str(tmp_path / "out.tsv")])
     assert code == 1  # one sample failed
     lines = (tmp_path / "out.tsv").read_text().splitlines()
-    assert lines[0].startswith("sample\tstatus\tvariant")
+    assert lines[0].startswith("sample\texon_intron\tstatus\tvariant")
     assert sum(1 for line in lines if f"c.81{ref_base}>{alt}" in line) == 2
-    assert any(line.startswith("s3\terror") for line in lines)
+    assert any(line.startswith("s3\t\terror") for line in lines)
 
 
 def test_clean_two_strand_call_is_rated_good(synthetic):

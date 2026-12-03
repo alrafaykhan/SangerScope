@@ -180,3 +180,19 @@ def test_intronic_position_by_counting_from_a_coding_base(monkeypatch):
     import pytest
     with pytest.raises(links.LinkError):
         links.genome_positions_from_reference(ref, "NM_1.1", "snv", 13, 13, "A")
+
+
+def test_exon_and_intron_numbers():
+    from sangerscope import exons
+
+    # exon 1 untranslated (mRNA 1-100), exon 2 (101-200) holds the start codon at 150, exon 3 (201-400)
+    structure = (((1, 1, 100), (2, 101, 200), (3, 201, 400)), 150, 380)
+    assert exons.locate("c.-60", structure) == "Exon 1"
+    assert exons.locate("c.1", structure) == "Exon 2"
+    assert exons.locate("c.51+3", structure) == "Intron 2"
+    assert exons.locate("c.52-10", structure) == "Intron 2"
+    assert exons.locate("c.52", structure) == "Exon 3"
+    assert exons.locate("c.*15", structure) == "Exon 3"
+    assert exons.locate("c.-50+2", structure) == "Intron 1"
+    assert exons.locate("c.-49-2", structure) == "Intron 1"
+    assert exons.locate("nonsense", structure) == ""

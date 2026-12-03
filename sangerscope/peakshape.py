@@ -194,3 +194,87 @@ def assess_double_peak(trace, i: int) -> PeakShape | None:
             shape._add(DOUBT, f"the main {main_base} peak is not reduced as expected for a heterozygote "
                               f"({shape.main_to_neighbours:.0%} of nearby single peaks)")
     return shape
+
+
+# ----------------------------------------------------------------------------- single (homozygous) peaks
+#
+# A homozygous change is read from one peak, so that peak must be a clean one: a peak of its own,
+# centred on the base, of normal width and roughly symmetric, of a height similar to the peaks
+# around it, clearly above the background, and without a hidden peak of the reference base just
+# under the heterozygote cutoff (which would suggest a low-level second allele or contamination).
+
+WEAK_PEAK = 0.25  # main peak / nearby peaks below this is weak
+HIDDEN_PEAK = 0.15  # reference-base peak / main peak above this is worth a look
+
+
+def assess_single_peak(trace, i: int, reference_base: str = "") -> PeakShape | None:
+    """Judge the single peak at called base i (0-based). None when it cannot be judged."""
+    n = trace.sequence_length
+    if not (0 <= i < n) or n < 5:
+        return None
+    called = trace.sequence[i]
+    if called not in "ACGT":
+        return None
+    main = trace.channel(called)
+    lo, hi, spacing = _slot(trace, i)
+    if hi - lo < 2:
+        return None
+    shape = PeakShape()
+    apex = _apex(main, lo, hi)
+    height = main[apex]
+    if height <= 0:
+        return None
+
+    if (apex == lo and main[lo - 1] >= main[lo]) or (apex == hi and main[hi + 1] >= main[hi]):
+        shape._add(FAIL, f"the {called} signal is the slope of a neighbouring peak, not a peak of its own")
+        return shape
+    offset = abs(apex - trace.base_calls[i])
+    if offset > max(MAX_APEX_OFFSET, spacing / 4):
+        shape._add(DOUBT, f"the {called} peak is not centred on the base (shifted by {offset} samples)")
+
+    channels = {b: trace.channel(b) for b in "ACGT"}
+    widths, heights, backgrounds = [], [], []
+    for j in range(max(0, i - NEIGHBOURS), min(n, i + NEIGHBOURS + 1)):
+        if abs(j - i) <= 1 or trace.sequence[j] not in "ACGT":
+            continue
+        x = trace.base_calls[j]
+        if not (1 <= x < trace.trace_length - 1):
+            continue
+        own = channels[trace.sequence[j]]
+        heights.append(own[x])
+        others = sorted((channels[b][x] for b in "ACGT" if b != trace.sequence[j]), reverse=True)
+        backgrounds.append(max(0, others[0]))
+        if own[x] > 0:
+            left, right = _half_widths(own, x, int(spacing))
+            widths.append(left + right)
+
+    left, right = _half_widths(main, apex, int(spacing))
+    typical_width = _median(widths)
+    if typical_width:
+        ratio = (left + right) / typical_width
+        if ratio > WIDTH_RATIO[1]:
+            shape._add(FAIL if ratio > 3 else DOUBT,
+                       f"the {called} peak is {ratio:.1f}× as broad as the peaks around it (dye blob or smear?)")
+        elif ratio < WIDTH_RATIO[0]:
+            shape._add(FAIL if ratio < 0.35 else DOUBT,
+                       f"the {called} peak is a narrow spike ({ratio:.1f}× the width of the peaks around it)")
+    asymmetry = max(left, right) / min(left, right)
+    if asymmetry > MAX_ASYMMETRY:
+        shape._add(DOUBT, f"the {called} peak is lopsided (one side {asymmetry:.1f}× longer than the other)")
+
+    typical = _median(heights)
+    if typical:
+        shape.main_to_neighbours = height / typical
+        if shape.main_to_neighbours < WEAK_PEAK:
+            shape._add(DOUBT, f"the {called} peak is weak ({shape.main_to_neighbours:.0%} of the peaks around it)")
+    noise = _median(backgrounds)
+    if noise and height / noise < MIN_SNR:
+        shape._add(FAIL, f"the {called} peak hardly rises above the background ({height / noise:.1f}× the background)")
+
+    if reference_base in "ACGT" and reference_base and reference_base != called:
+        hidden = max(0, channels[reference_base][apex]) / height
+        shape.second_to_main = hidden
+        if hidden >= HIDDEN_PEAK:
+            shape._add(DOUBT, f"a small {reference_base} (reference) peak is present ({hidden:.0%} of the main peak): "
+                              "possible low-level second allele or contamination")
+    return shape

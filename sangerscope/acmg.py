@@ -1,4 +1,11 @@
-"""Automated, partial ACMG/AMP evidence for human variants.
+"""Automated ACMG/AMP classification of human variants.
+
+The classification comes from GeneBe (genebe.net), which applies the ACMG/AMP
+criteria with population, prediction, ClinVar and gene-specific data. GeneBe
+states that it is intended only for research purposes. When GeneBe cannot be
+reached, SangerScope falls back to its own partial scoring described below.
+
+Partial scoring used as the fallback:
 
 Only the criteria a program can assess from the variant itself and public data
 are scored; everything that needs family, phenotype, functional or literature
@@ -36,6 +43,8 @@ from dataclasses import dataclass, field
 
 GNOMAD_API = "https://gnomad.broadinstitute.org/api"
 MYVARIANT_API = "https://myvariant.info/v1/variant"
+GENEBE_API = "https://api.genebe.net/cloud/api-public/v1/variants"
+GENEBE_VARIANT_PAGE = "https://genebe.net/variant/hg38/"
 
 BA1_AF = 0.05
 BS1_AF = 0.01
@@ -69,10 +78,12 @@ class AcmgResult:
     gnomad_af: float | None = None
     revel: float | None = None
     clinvar: str = ""
+    source: str = "SangerScope (partial)"
+    url: str = ""
 
     @property
     def label(self) -> str:
-        return f"{self.classification} ({self.points:+d})"
+        return f"{self.classification} ({self.points})"
 
     @property
     def codes(self) -> str:
@@ -149,6 +160,50 @@ def myvariant_annotations(hgvs_ids: list[str]) -> dict[str, dict]:
             "clinvar": [r.get("clinical_significance") for r in rcv if r.get("clinical_significance")],
         }
     return out
+
+
+def genebe_classifications(variants: list[tuple[str, int, str, str]]) -> dict[tuple, dict]:
+    """GeneBe's answer per (chromosome, position, ref, alt) on hg38, in batches of up to 1000."""
+    out: dict[tuple, dict] = {}
+    for start in range(0, len(variants), 1000):
+        batch = variants[start : start + 1000]
+        body = json.dumps([{"chr": c, "pos": p, "ref": r, "alt": a} for c, p, r, a in batch]).encode()
+        answer = _post(GENEBE_API + "?genome=hg38", body, "application/json", timeout=90)
+        rows = answer.get("variants", []) if isinstance(answer, dict) else []
+        for sent, row in zip(batch, rows):
+            # GeneBe silently corrects a wrong reference base; such answers are not about our variant
+            if row and str(row.get("ref", "")).upper() == sent[2].upper() and str(row.get("alt", "")).upper() == sent[3].upper():
+                out[sent] = row
+    return out
+
+
+def from_genebe(row: dict, transcript: str, gene: str, position: tuple) -> AcmgResult | None:
+    """AcmgResult from a GeneBe answer, using the entry for our transcript or gene when there is one."""
+    entries = row.get("acmg_by_gene") or []
+    base = transcript.split(".")[0]
+    chosen = next((e for e in entries if str(e.get("transcript", "")).split(".")[0] == base), None)
+    chosen = chosen or next((e for e in entries if e.get("gene_symbol") == gene), None)
+    if chosen:
+        score, verdict, codes = chosen.get("score"), chosen.get("verdict"), chosen.get("criteria") or []
+    else:
+        score, verdict = row.get("acmg_score"), row.get("acmg_classification")
+        codes = [c for c in str(row.get("acmg_criteria") or "").split(",") if c]
+    if score is None or not verdict:
+        return None
+    if isinstance(codes, str):
+        codes = [c for c in codes.split(",") if c]
+    result = AcmgResult(
+        classification=str(verdict).replace("_", " ").capitalize(),
+        points=int(score),
+        criteria=[Criterion(code, 0, "") for code in codes],
+        source="GeneBe",
+        url=GENEBE_VARIANT_PAGE + "-".join(str(x) for x in position),
+    )
+    clinvar = str(row.get("clinvar_classification") or "").replace("_", " ")
+    result.clinvar = clinvar[:1].upper() + clinvar[1:] if clinvar else ""
+    result.notes.append("Classification by GeneBe (genebe.net), which states that it is intended only for research "
+                        "purposes. Criteria based on ClinVar (PP5/BP6) are no longer recommended by ClinGen.")
+    return result
 
 
 def summarise_clinvar(significances: list[str]) -> str:
@@ -271,23 +326,47 @@ def gather(reference, transcript: str, specs: dict) -> dict:
         raise AcmgError(f"the variants could not be placed on the genome ({ex})") from ex
     gnomad_ids = {k: f"{c}-{p}-{r}-{a}" for k, (c, p, r, a) in positions.items()}
     hgvs_ids = {k: f"chr{c}:g.{p}{r}>{a}" for k, (c, p, r, a) in positions.items() if len(r) == 1 and len(a) == 1}
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        frequencies = pool.submit(gnomad_frequencies, sorted(set(gnomad_ids.values())))
-        annotations = pool.submit(myvariant_annotations, sorted(set(hgvs_ids.values())))
-        frequencies, annotations = frequencies.result(), annotations.result()
+    def safely(function, *args):
+        try:
+            return function(*args)
+        except AcmgError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        genebe = pool.submit(safely, genebe_classifications, sorted(set(positions.values())))
+        frequencies = pool.submit(safely, gnomad_frequencies, sorted(set(gnomad_ids.values())))
+        annotations = pool.submit(safely, myvariant_annotations, sorted(set(hgvs_ids.values())))
+        genebe, frequencies, annotations = genebe.result() or {}, frequencies.result(), annotations.result() or {}
+    if not genebe and frequencies is None:
+        raise AcmgError("neither GeneBe nor gnomAD could be reached")
+    frequencies = frequencies or {}
     out = {}
     for key, position in positions.items():
         note = annotations.get(hgvs_ids.get(key, ""), {})
         out[key] = {"position": position, "af": frequencies.get(gnomad_ids[key]),
-                    "revel": note.get("revel"), "clinvar": note.get("clinvar", [])}
+                    "revel": note.get("revel"), "clinvar": note.get("clinvar", []), "genebe": genebe.get(position)}
     return out
 
 
 def apply(variants: list, reference, data: dict) -> None:
-    """Evaluate each variant from gathered data (keyed by index) and attach the result as variant.acmg."""
+    """Attach the classification to each variant as variant.acmg: GeneBe's, else the partial fallback."""
+    import re
+
+    transcript = human_transcript(reference)
+    gene_match = re.search(r"\(([^)]+)\)", reference.name)
+    gene = gene_match.group(1) if gene_match else ""
     for i, v in enumerate(variants):
         row = data.get(i)
-        v.acmg = evaluate(v, reference, row["af"], row["revel"], row["clinvar"]) if row else None
+        if not row:
+            v.acmg = None
+            continue
+        result = from_genebe(row["genebe"], transcript, gene, row["position"]) if row.get("genebe") else None
+        if result is None:
+            result = evaluate(v, reference, row["af"], row["revel"], row["clinvar"])
+            result.notes.insert(0, "GeneBe had no answer for this variant, so only SangerScope's partial scoring is shown")
+        else:
+            result.gnomad_af, result.revel = row["af"], row["revel"]
+        v.acmg = result
 
 
 def human_transcript(reference) -> str:

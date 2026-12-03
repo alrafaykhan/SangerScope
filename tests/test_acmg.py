@@ -26,7 +26,7 @@ def test_point_classes():
 def test_null_variant_with_nonsense_mediated_decay():
     r = acmg.evaluate(variant("nonsense", g=20), REF, af=0.0, revel=None, clinvar=[])
     assert [c.code for c in r.criteria] == ["PVS1", "PM2_Supporting"]
-    assert r.label == "Likely pathogenic (+9)"
+    assert r.label == "Likely pathogenic (9)"
 
 
 @pytest.mark.parametrize("g", [120, 80])  # last exon; last 50 bases of the penultimate exon
@@ -42,7 +42,7 @@ def test_missense_with_revel():
     assert [c.code for c in benign.criteria] == ["BP4_Moderate", "BS1"]
     assert benign.label == "Likely benign (-6)"
     between = acmg.evaluate(variant("missense"), REF, af=0.001, revel=0.5, clinvar=[])
-    assert between.criteria == [] and between.label == "Uncertain significance (+0)"
+    assert between.criteria == [] and between.label == "Uncertain significance (0)"
 
 
 def test_common_variant_is_benign_by_ba1():
@@ -66,3 +66,35 @@ def test_gnomad_absent_variant_counts_as_frequency_zero(monkeypatch):
               "data": {"v0": None, "v1": {"exome": {"ac": 10, "an": 1000}, "genome": {"ac": 0, "an": 1000}}}}
     monkeypatch.setattr(acmg, "_post", lambda *a, **k: answer)
     assert acmg.gnomad_frequencies(["1-1-A-T", "1-2-C-G"]) == {"1-1-A-T": 0.0, "1-2-C-G": 0.005}
+
+
+GENEBE_ROW = {
+    "chr": "17", "pos": 7674220, "ref": "C", "alt": "T", "acmg_score": 5, "acmg_classification": "Uncertain_significance",
+    "acmg_criteria": "PM2", "clinvar_classification": "Pathogenic",
+    "acmg_by_gene": [
+        {"gene_symbol": "OTHER", "transcript": "NM_9.1", "score": 1, "verdict": "Uncertain_significance", "criteria": ["PM2"]},
+        {"gene_symbol": "TP53", "transcript": "NM_000546.6", "score": 25, "verdict": "Pathogenic",
+         "criteria": ["PM1", "PM5", "PP3_Strong"]},
+    ],
+}
+
+
+def test_genebe_entry_for_our_transcript_is_used():
+    r = acmg.from_genebe(GENEBE_ROW, "NM_000546.5", "TP53", ("17", 7674220, "C", "T"))
+    assert r.label == "Pathogenic (25)" and r.codes == "PM1, PM5, PP3_Strong"
+    assert r.source == "GeneBe" and r.url.endswith("/variant/hg38/17-7674220-C-T")
+    assert r.clinvar == "Pathogenic"
+
+
+def test_genebe_answer_with_another_reference_base_is_ignored(monkeypatch):
+    changed = dict(GENEBE_ROW, ref="G")
+    monkeypatch.setattr(acmg, "_post", lambda *a, **k: {"variants": [GENEBE_ROW, changed]})
+    got = acmg.genebe_classifications([("17", 7674220, "C", "T"), ("1", 1000000, "A", "T")])
+    assert list(got) == [("17", 7674220, "C", "T")]
+
+
+def test_fallback_when_genebe_has_no_answer():
+    variant_ = SimpleNamespace(consequence="nonsense", g_index=20, acmg=None)
+    data = {0: {"position": ("1", 5, "C", "T"), "af": 0.0, "revel": None, "clinvar": [], "genebe": None}}
+    acmg.apply([variant_], REF, data)
+    assert variant_.acmg.source == "SangerScope (partial)" and variant_.acmg.codes == "PVS1, PM2_Supporting"

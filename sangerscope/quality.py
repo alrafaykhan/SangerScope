@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .peakshape import DOUBT, FAIL, OK, assess_double_peak
+from .peakshape import DOUBT, FAIL, OK, assess_double_peak, assess_single_peak
 from .symbols import GAP, is_acgt
 
 GOOD, CHECK, POOR = "good", "check", "poor"
@@ -80,7 +80,8 @@ def _trace_quality(label: str, trace, hetero) -> TraceQuality:
     return TraceQuality(label, level, mean_phred, mixed, notes)
 
 
-def _site_evidence(trace, hetero, base_index: int, heterozygous_site: bool) -> tuple[str, list[str], int | None]:
+def _site_evidence(trace, hetero, base_index: int, heterozygous_site: bool,
+                   reference_base: str = "", single_peak: bool = False) -> tuple[str, list[str], int | None]:
     """Rating of one trace at one called base (0-based index)."""
     n = trace.sequence_length
     level = GOOD
@@ -130,6 +131,11 @@ def _site_evidence(trace, hetero, base_index: int, heterozygous_site: bool) -> t
         except IndexError:
             pass
         shape = assess_double_peak(trace, base_index)
+    elif single_peak:
+        shape = assess_single_peak(trace, base_index, reference_base)
+    else:
+        shape = None
+    if heterozygous_site or single_peak:
         if shape is not None:
             _SHAPES.append(shape)
             if shape.verdict == FAIL:
@@ -180,7 +186,11 @@ def assess(result) -> None:
                     site_level = _worse(site_level, POOR if "very low" in n or "noisy region" in n else CHECK)
             else:
                 heterozygous_site = isinstance(v, SNV) and v.zygosity == "hetero"
-                site_level, site_notes, site_q = _site_evidence(trace, hetero, base_number - 1, heterozygous_site)
+                homozygous_site = isinstance(v, SNV) and v.zygosity == "homo"
+                site_level, site_notes, site_q = _site_evidence(
+                    trace, hetero, base_number - 1, heterozygous_site,
+                    reference_base=v.ref_char if homozygous_site else "", single_peak=homozygous_site,
+                )
             if direction == 1:
                 v.fwd_phred = site_q
             else:

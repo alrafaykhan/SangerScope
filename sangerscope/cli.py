@@ -53,6 +53,9 @@ def cmd_run(args) -> int:
     except (AnalysisError, ReferenceError, OSError, IndexError) as ex:
         print(f"error: {ex}", file=sys.stderr)
         return 1
+    from . import exons
+
+    exons.annotate(result)
 
     for message in result.messages:
         print(f"note: {message}", file=sys.stderr)
@@ -89,7 +92,8 @@ def cmd_batch(args) -> int:
     delimiter = "," if str(args.out).lower().endswith(".csv") else "\t"
     failures = 0
     with open(args.out, "w", newline="") as out:
-        writer = csv.DictWriter(out, fieldnames=["sample", "status"] + COLUMNS, delimiter=delimiter, lineterminator="\n")
+        writer = csv.DictWriter(out, fieldnames=["sample", "exon_intron", "status"] + [c for c in COLUMNS if c != "exon_intron"],
+                                delimiter=delimiter, lineterminator="\n")
         writer.writeheader()
         for row in rows:
             sample = (row.get("sample") or "").strip()
@@ -111,6 +115,9 @@ def cmd_batch(args) -> int:
                 if not fwd and not rev:
                     raise AnalysisError("no trace file given")
                 result = analyze(reference, _read(fwd), _read(rev), _settings(args))
+                from . import exons
+
+                exons.annotate(result)
             except (AnalysisError, ReferenceError, OSError, IndexError) as ex:
                 failures += 1
                 writer.writerow({"sample": sample, "status": "error: " + str(ex).splitlines()[0]})

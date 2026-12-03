@@ -25,7 +25,7 @@ from sangerscope.analysis import (
     Settings,
     load_trace,
 )
-from sangerscope import acmg, links, ncbi
+from sangerscope import acmg, exons, links, ncbi
 from sangerscope.export import COLUMNS, alignment_blocks, to_delimited, to_html_report, to_json, to_pdf_report
 from sangerscope.pairing import pair_files
 from sangerscope.reference import Reference, ReferenceError
@@ -601,9 +601,13 @@ def acmg_box(variant) -> None:
     if result is None:
         return
     colour = ACMG_COLOUR.get(result.classification, "#475569")
-    rows = "".join(
-        f"<li><b>{c.code}</b> ({c.points:+d}): {c.reason}</li>" for c in result.criteria
-    ) or "<li>no automatically assessable criterion was met</li>"
+    if result.source == "GeneBe":
+        rows = ("<li>" + ", ".join(f"<b>{c.code}</b>" for c in result.criteria) + "</li>") if result.criteria \
+            else "<li>no criterion was met</li>"
+    else:
+        rows = "".join(
+            f"<li><b>{c.code}</b> ({c.points:+d}): {c.reason}</li>" for c in result.criteria
+        ) or "<li>no automatically assessable criterion was met</li>"
     extra = []
     if result.clinvar:
         extra.append(f"ClinVar: <b>{result.clinvar}</b>")
@@ -613,19 +617,21 @@ def acmg_box(variant) -> None:
         extra.append(f"REVEL {result.revel:.3f}")
     st.markdown(
         f'<div class="ss-variant" style="border-left-color:{colour}">'
-        f'<div class="sub">ACMG evidence (automated, partial)</div>'
+        f'<div class="sub">ACMG classification (automated, {result.source})'
+        + (f' &nbsp;·&nbsp; <a href="{result.url}" target="_blank">Open in GeneBe ↗</a>' if result.url else "")
+        + "</div>"
         f'<div class="name" style="color:{colour}">{result.label}</div>'
         f'<ul style="margin:6px 0 4px 18px;padding:0;font-size:14px">{rows}</ul>'
         + (f'<div class="sub">{" · ".join(extra)}</div>' if extra else "")
         + "</div>",
         unsafe_allow_html=True,
     )
-    with st.expander("What the automated ACMG score does not include"):
+    with st.expander("About this automated classification"):
         st.markdown("  \n".join("• " + n for n in result.notes))
         st.caption(
-            "Points follow Tavtigian et al. 2020 (supporting 1, moderate 2, strong 4, very strong 8; ≥10 pathogenic, "
-            "6–9 likely pathogenic, 0–5 uncertain, −1 to −6 likely benign, ≤−7 benign). REVEL thresholds from "
-            "Pejaver et al. 2022. This is a starting point for a qualified reviewer, not a final classification."
+            "Points follow Tavtigian et al. 2020 (≥10 pathogenic, 6–9 likely pathogenic, 0–5 uncertain, −1 to −6 "
+            "likely benign, ≤−7 benign). An automated classification is a starting point for a qualified reviewer, "
+            "not a final classification; evidence such as segregation, de novo status and phenotype must be added."
         )
 
 
@@ -688,6 +694,7 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
             table = pd.DataFrame(
                 [
                     {
+                        **({"Exon/intron": v.exon_intron or "—"} if any(x.exon_intron for x in variants) else {}),
                         "Variant": v.hgvs,
                         "Protein effect": v.protein,
                         "Effect type": v.consequence,
@@ -708,7 +715,8 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
                 "🟡 look at the trace before reporting · 🔴 do not report without repeating or confirming. "
                 "Peak shape (heterozygous SNVs): whether the double peak looks like a real heterozygote — two "
                 "co-centred peaks of normal shape, above the background, not colour bleed-through. "
-                "ACMG (automated): partial evidence only (variant type, gnomAD, REVEL); not a final classification."
+                "ACMG (automated): classification by GeneBe (research use only), or SangerScope's partial scoring "
+                "when GeneBe has no answer; not a final classification."
             )
             event = st.dataframe(
                 table, width="stretch", hide_index=True, on_select="rerun", selection_mode="single-row", key="variant_table"
@@ -844,7 +852,9 @@ def peak_height_control(key: str) -> float:
 def show_variant(result: Result, variant) -> None:
     also = variant.to_dict()["equivalent_expressions"]
     st.markdown(
-        f'<div class="ss-variant"><div class="name">{variant.hgvs}</div>'
+        f'<div class="ss-variant"><div class="name">{variant.hgvs}'
+        + (f' <span style="font-size:14px;font-weight:500;color:#5b6b68">· {variant.exon_intron}</span>' if variant.exon_intron else "")
+        + '</div>'
         f'<div class="sub">Protein effect: <b>{variant.protein}</b>'
         + (f" · {variant.consequence}" if variant.consequence else "") + "</div>"
         + (f'<div class="sub">Genome position: {variant.genomic}</div>' if variant.genomic else "")
@@ -985,6 +995,7 @@ def batch_page() -> None:
                 "Trace quality": QUALITY[worst],
             })
             if acmg.human_transcript(reference):
+                exons.annotate(result)
                 score_acmg(result)
             for v in result.variants:
                 rows.append({"sample": pair.sample, **v.to_dict()})
@@ -1026,7 +1037,8 @@ def batch_page() -> None:
                     st.dataframe(
                         pd.DataFrame([
                             {
-                                "Sample": r["sample"], "Variant": r["variant"], "Protein effect": r["protein"],
+                                "Sample": r["sample"], "Exon/intron": r["exon_intron"] or "—",
+                                "Variant": r["variant"], "Protein effect": r["protein"],
                                 "Effect type": r["consequence"], "Zygosity": ZYGOSITY.get(r["zygosity"], r["zygosity"]),
                                 "Signal quality": QUALITY[r["quality"]], "Peak shape": PEAK_SHAPE.get(r["peak_shape"], ""),
                                 "ACMG (automated)": r["acmg_automated"] or "—", "ClinVar": r["clinvar"] or "—",
@@ -1130,7 +1142,8 @@ def main() -> None:
                 rev = load_trace(rev_file.getvalue(), settings, True, rev_trim) if rev_file else None
                 st.session_state["result"] = Analysis(reference, fwd, rev, settings).run()
             if acmg.human_transcript(reference):
-                with st.spinner("Scoring ACMG evidence with gnomAD and REVEL…"):
+                with st.spinner("Looking up exon numbers and the ACMG classification (GeneBe, gnomAD)…"):
+                    exons.annotate(st.session_state["result"])
                     st.session_state["acmg_message"] = score_acmg(st.session_state["result"])
             else:
                 st.session_state["acmg_message"] = ""

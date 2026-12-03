@@ -69,3 +69,29 @@ def test_artefacts_are_not_typical_heterozygotes(setup, kind):
     assert all(v.peak_shape == "not typical" for v in calls)
     assert all(v.quality == "poor" for v in calls)
     assert all(any("peak shape" in n for n in v.quality_notes) for v in calls)
+
+
+def test_homozygous_peak_shape():
+    rng = random.Random(9)
+    ref = make_reference(rng)
+    pos = 300
+    alt = "C" if ref.sequence[pos] != "C" else "T"
+    fwd, _ = make_reads(ref, [Edit(pos, pos + 1, alt)], REGION, rng)
+    reference = Reference.from_fasta_text(ref.fasta, "r.fasta")
+
+    def homo_call(data):
+        result = analyze(reference, data, None)
+        return [v for v in result.variants if v.kind == "SNV" and v.zygosity == "homo" and v.g_index == pos + 1]
+
+    assert [v.peak_shape for v in homo_call(fwd)] == ["typical"]
+    # the same change read from a broad dye-blob peak
+    abif = read_abif(fwd)
+    k = pos - REGION[0]
+    centre = abif.base_calls[k]
+    traces = {b: list(v) for b, v in abif.traces.items()}
+    height = max(traces[alt][centre - 2 : centre + 3])
+    for x in range(centre - 12, centre + 13):
+        traces[alt][x] = 0
+    gauss(traces[alt], centre, 0.9 * height, PEAK_SIGMA * 3.5)
+    calls = homo_call(write_abif(traces, abif.sequence, abif.base_calls, abif.q_calls))
+    assert calls and calls[0].peak_shape == "not typical" and calls[0].quality == "poor"
