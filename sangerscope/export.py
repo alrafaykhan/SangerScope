@@ -8,7 +8,7 @@ import io
 import json
 from datetime import datetime
 
-from . import __version__
+from . import COPYRIGHT, __version__
 from .analysis import Result
 from .symbols import GAP
 
@@ -218,6 +218,7 @@ pre{{font-size:12px;line-height:1.35;overflow-x:auto}}
 <p class="note">Signal quality: Good = clean signal; Check = look at the trace before reporting;
 Poor = do not report without repeating the sequencing or confirming on the other strand. The rating is a guide based on
 base quality values and neighbouring double peaks, not a validated cut-off.</p>
+<p class="note">{e(COPYRIGHT)}</p>
 <p class="note">Results require interpretation by an expert in the field. Marks under the alignment:
 * difference from the reference, + agreement with low base quality.</p>
 </body></html>"""
@@ -373,7 +374,7 @@ def to_pdf_report(result: Result, fwd_name: str = "", rev_name: str = "", sample
         "Signal quality: Good = clean signal; Check = look at the trace before reporting; Poor = do not report without "
         "repeating the sequencing or confirming on the other strand. The rating is a guide, not a validated cut-off. "
         "Marks under the alignment: * difference from the reference, + agreement with low base quality. "
-        "Results require interpretation by an expert in the field.",
+        "Results require interpretation by an expert in the field. " + COPYRIGHT,
         new_x="LMARGIN", new_y="NEXT",
     )
     return bytes(pdf.output())

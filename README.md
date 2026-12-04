@@ -114,6 +114,7 @@ Run the tests with `pip install -e ".[test]"` and `pytest`.
 NumPy, Biopython (GenBank files), Streamlit and Plotly (browser interface), fpdf2 (PDF report)<br>
 
 # 7. License and Acknowledgement
+Copyright 2026. Rafay Khan and Young-gon Kim. All rights reserved.<br>
 SangerScope is distributed under the Apache License, Version 2.0 (see LICENSE and NOTICE).<br>
 The analysis method and the bundled reference sequences are derived from SnackVar by Young-gon Kim. If you use SangerScope in published work, please cite:<br>
 Kim YG, Kim MJ, Lee JS, Lee JA, Song JY, Cho SI, Park SS, Seong MW. SnackVar: An Open-Source Software for Sanger Sequencing Analysis Optimized for Clinical Use. J. Mol. Diagn. 2021;23:140-8. <br>

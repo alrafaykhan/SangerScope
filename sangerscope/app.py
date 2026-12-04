@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from sangerscope import __version__
+from sangerscope import COPYRIGHT, __version__
 from sangerscope.analysis import (
     DEFAULT_DELINS_CUTOFF,
     DEFAULT_GAP_OPEN_PENALTY,
@@ -1134,7 +1134,8 @@ def footer() -> None:
         )
     st.markdown(
         f'<div class="ss-foot">SangerScope {__version__} · runs on this computer; your files are not sent anywhere · '
-        "results need interpretation by a qualified expert</div>",
+        "results need interpretation by a qualified expert"
+        f"<br>{COPYRIGHT}</div>",
         unsafe_allow_html=True,
     )
 

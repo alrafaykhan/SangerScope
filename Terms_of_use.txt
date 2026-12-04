@@ -6,4 +6,4 @@ Information provided by SangerScope is intended only to assist users in reaching
 and that users are solely responsible for the decisions based on use of the information.
 The developer shall not be responsible for any interpretation, disclosure, or use of the information.
 
-Copyright 2021. Young-gon Kim. All rights reserved.
+Copyright 2026. Rafay Khan and Young-gon Kim. All rights reserved.

@@ -9,7 +9,8 @@
 AppId={{6E0B5C0E-6B3F-4F0B-9B0A-5A2E6C1D7F31}
 AppName=SangerScope
 AppVersion={#AppVersion}
-AppPublisher=SangerScope
+AppPublisher=Rafay Khan
+AppCopyright=Copyright 2026. Rafay Khan and Young-gon Kim. All rights reserved.
 AppPublisherURL=https://github.com/alrafaykhan/SangerScope
 DefaultDirName={localappdata}\Programs\SangerScope
 DefaultGroupName=SangerScope
