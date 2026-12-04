@@ -570,6 +570,50 @@ def variant_chips(variant) -> str:
     )
 
 
+FILTER_SKIP = {"Variant", "Protein effect", "Can also be written as"}  # nearly unique per row: not filtered
+
+
+def _set_all(all_key: str, value_keys: list[str]) -> None:
+    for k in value_keys:
+        st.session_state[k] = st.session_state[all_key]
+
+
+def table_filters(table: pd.DataFrame, key: str) -> pd.Series:
+    """Excel-style filters above a table: one button per column with a checkbox per value and its count, n (%).
+
+    Returns a boolean mask of the rows that pass every filter.
+    """
+    import hashlib
+
+    columns = [c for c in table.columns if c not in FILTER_SKIP]
+    mask = pd.Series(True, index=table.index)
+    if not columns or table.empty:
+        return mask
+    total = len(table)
+    buttons = st.columns(min(len(columns), 5))
+    for n, column in enumerate(columns):
+        values = table[column].astype(str)
+        counts = values.value_counts()
+        base = f"filter_{key}_{column}"
+        value_keys = {v: f"{base}_{hashlib.md5(v.encode()).hexdigest()[:10]}" for v in counts.index}
+        for k in value_keys.values():
+            st.session_state.setdefault(k, True)
+        kept = [v for v, k in value_keys.items() if st.session_state[k]]
+        all_key = f"{base}__all"
+        st.session_state[all_key] = len(kept) == len(counts)
+        label = column if len(kept) == len(counts) else f"{column} ({len(kept)} of {len(counts)})"
+        with buttons[n % len(buttons)].popover(label, icon=":material/filter_list:", use_container_width=True):
+            st.caption(f"{column} · {total} variants")
+            st.checkbox("Select all", key=all_key, on_change=_set_all, args=(all_key, list(value_keys.values())))
+            for value, count in counts.items():
+                st.checkbox(f"{value} — {count} ({count / total:.0%})", key=value_keys[value])
+        mask &= values.isin(kept)
+    shown = int(mask.sum())
+    if shown < total:
+        st.caption(f"Showing {shown} of {total} variants ({shown / total:.0%}) after filtering.")
+    return mask
+
+
 @st.cache_data(show_spinner=False, max_entries=200)
 def acmg_data(transcript: str, specs: tuple, _reference) -> dict:
     return acmg.gather(_reference, transcript, dict(specs))
@@ -718,12 +762,19 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
                 "ACMG (automated): classification by GeneBe (research use only), or SangerScope's partial scoring "
                 "when GeneBe has no answer; not a final classification."
             )
-            event = st.dataframe(
-                table, width="stretch", hide_index=True, on_select="rerun", selection_mode="single-row", key="variant_table"
-            )
-            rows = event.selection.rows if event and event.selection else []
-            selected = variants[rows[0]] if rows else variants[0]
-            show_variant(result, selected)
+            mask = table_filters(table, f"single_{abs(hash(str(st.session_state.get('signature')))) % 10**8}")
+            table = table[mask].reset_index(drop=True)
+            variants = [v for v, keep in zip(variants, mask) if keep]
+            if not variants:
+                st.info("No variant passes the filters. Tick more values above the table.")
+            else:
+                event = st.dataframe(
+                    table, width="stretch", hide_index=True, on_select="rerun", selection_mode="single-row",
+                    key="variant_table",
+                )
+                rows = event.selection.rows if event and event.selection else []
+                selected = variants[rows[0]] if rows and rows[0] < len(variants) else variants[0]
+                show_variant(result, selected)
 
     with tabs["Alignment"]:
         st.caption(
@@ -1034,8 +1085,7 @@ def batch_page() -> None:
                 if not listed:
                     st.info("No variants to show.")
                 else:
-                    st.dataframe(
-                        pd.DataFrame([
+                    batch_table = pd.DataFrame([
                             {
                                 "Sample": r["sample"],
                                 **({"Exon/intron": r["exon_intron"] or "—"} if any(x["exon_intron"] for x in listed) else {}),
@@ -1047,9 +1097,9 @@ def batch_page() -> None:
                                 "Found in": FOUND_IN.get(r["detected_in"], r["detected_in"]),
                             }
                             for r in listed
-                        ]),
-                        width="stretch", hide_index=True,
-                    )
+                        ])
+                    batch_table = batch_table[table_filters(batch_table, f"batch_{abs(hash(str(batch['signature']))) % 10**8}")].reset_index(drop=True)
+                    st.dataframe(batch_table, width="stretch", hide_index=True)
             with downloads:
                 import csv
 
