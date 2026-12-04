@@ -570,25 +570,42 @@ def variant_chips(variant) -> str:
     )
 
 
-FILTER_SKIP = {"Variant", "Protein effect", "Can also be written as"}  # nearly unique per row: not filtered
 
 
-def _set_all(all_key: str, value_keys: list[str]) -> None:
-    for k in value_keys:
-        st.session_state[k] = st.session_state[all_key]
+def _filter_store(store_key: str, values) -> set:
+    """The values ticked in a filter. Kept apart from the checkbox widgets, whose state Streamlit
+    discards when their panel is closed, so that a filter survives every page update."""
+    if store_key not in st.session_state:
+        st.session_state[store_key] = set(values)
+    return st.session_state[store_key]
+
+
+def _toggle_value(store_key: str, value: str, widget_key: str, version_key: str) -> None:
+    store = st.session_state[store_key]
+    (store.add if st.session_state[widget_key] else store.discard)(value)
+    # new widget identities: a stale value re-sent by the browser for the old ones is ignored
+    st.session_state[version_key] = st.session_state.get(version_key, 0) + 1
+
+
+def _set_values(store_key: str, values: list, on: bool, version_key: str) -> None:
+    store = st.session_state[store_key]
+    for value in values:
+        (store.add if on else store.discard)(value)
+    st.session_state[version_key] = st.session_state.get(version_key, 0) + 1
 
 
 def _search_matches(values, text: str) -> list:
-    """Values containing the typed text, ignoring case and the emoji markers."""
+    """Values containing the typed text, ignoring case."""
     text = text.strip().lower()
     return [v for v in values if not text or text in str(v).lower()]
 
 
-def table_filters(table: pd.DataFrame, key: str) -> pd.Series:
-    """Excel-style filters above a table: one button per column with a checkbox per value and its count, n (%).
+FILTER_SKIP = {"Variant", "Protein effect", "Can also be written as"}  # nearly unique per row: not filtered
 
-    Returns a boolean mask of the rows that pass every filter.
-    """
+
+def table_filters(table: pd.DataFrame, key: str) -> pd.Series:
+    """Excel-style filters above a table: one button per column with a search box, a checkbox per value
+    and its count, n (%). Returns a boolean mask of the rows that pass every filter."""
     import hashlib
 
     columns = [c for c in table.columns if c not in FILTER_SKIP]
@@ -601,25 +618,30 @@ def table_filters(table: pd.DataFrame, key: str) -> pd.Series:
         values = table[column].astype(str)
         counts = values.value_counts()
         base = f"filter_{key}_{column}"
-        value_keys = {v: f"{base}_{hashlib.md5(v.encode()).hexdigest()[:10]}" for v in counts.index}
-        for k in value_keys.values():
-            st.session_state.setdefault(k, True)
-        kept = [v for v, k in value_keys.items() if st.session_state[k]]
+        store_key = f"{base}__kept"
+        kept_set = _filter_store(store_key, counts.index)
+        kept = [v for v in counts.index if v in kept_set]
         search_key = f"{base}__search"
         visible = _search_matches(list(counts.index), st.session_state.get(search_key, ""))
-        all_key = f"{base}__all"
-        st.session_state[all_key] = bool(visible) and all(st.session_state[value_keys[v]] for v in visible)
+        version_key = f"{base}__version"
+        version = st.session_state.get(version_key, 0)
+        widget_keys = {v: f"{base}_{hashlib.md5(v.encode()).hexdigest()[:10]}_{version}" for v in counts.index}
         label = column if len(kept) == len(counts) else f"{column} ({len(kept)} of {len(counts)})"
         with buttons[n % len(buttons)].popover(label, icon=":material/filter_list:", use_container_width=True):
             st.caption(f"{column} · {total} variants")
             typed = st.text_input("Search", key=search_key, placeholder="Search", label_visibility="collapsed")
-            st.checkbox("Select all search results" if typed.strip() else "Select all", key=all_key,
-                        on_change=_set_all, args=(all_key, [value_keys[v] for v in visible]))
+            left, right = st.columns(2)
+            left.button("Select all results" if typed.strip() else "Select all", key=f"{base}__all_{version}",
+                        on_click=_set_values, args=(store_key, visible, True, version_key), use_container_width=True)
+            right.button("Clear results" if typed.strip() else "Clear", key=f"{base}__none_{version}",
+                         on_click=_set_values, args=(store_key, visible, False, version_key), use_container_width=True)
             if not visible:
                 st.caption("No value matches.")
             for value in visible:
                 count = int(counts[value])
-                st.checkbox(f"{value} — {count} ({count / total:.0%})", key=value_keys[value])
+                st.checkbox(f"{value} — {count} ({count / total:.0%})", value=value in kept_set,
+                            key=widget_keys[value], on_change=_toggle_value,
+                            args=(store_key, value, widget_keys[value], version_key))
         mask &= values.isin(kept)
     shown = int(mask.sum())
     if shown < total:
@@ -783,7 +805,7 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
             else:
                 event = st.dataframe(
                     table, width="stretch", hide_index=True, on_select="rerun", selection_mode="single-row",
-                    key="variant_table",
+                    key=f"variant_table_{abs(hash(tuple(id(v) for v in variants))) % 10**8}",
                 )
                 rows = event.selection.rows if event and event.selection else []
                 selected = variants[rows[0]] if rows and rows[0] < len(variants) else variants[0]
@@ -1120,8 +1142,10 @@ def batch_page() -> None:
                         st.info("No variant passes the filters. Tick more values above the table.")
                     else:
                         st.caption("Click a row to see that variant's peaks below.")
+                        # the table key follows the rows shown, so a selection never outlives a filter change
+                        rows_id = abs(hash(tuple(refs_shown))) % 10**8
                         event = st.dataframe(batch_table, width="stretch", hide_index=True, on_select="rerun",
-                                             selection_mode="single-row", key="batch_variant_table")
+                                             selection_mode="single-row", key=f"batch_variant_table_{rows_id}")
                         picked = event.selection.rows if event and event.selection else []
                         if picked and picked[0] < len(refs_shown):
                             sample, index = refs_shown[picked[0]]
