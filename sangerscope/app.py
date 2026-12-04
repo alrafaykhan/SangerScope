@@ -578,6 +578,12 @@ def _set_all(all_key: str, value_keys: list[str]) -> None:
         st.session_state[k] = st.session_state[all_key]
 
 
+def _search_matches(values, text: str) -> list:
+    """Values containing the typed text, ignoring case and the emoji markers."""
+    text = text.strip().lower()
+    return [v for v in values if not text or text in str(v).lower()]
+
+
 def table_filters(table: pd.DataFrame, key: str) -> pd.Series:
     """Excel-style filters above a table: one button per column with a checkbox per value and its count, n (%).
 
@@ -599,13 +605,20 @@ def table_filters(table: pd.DataFrame, key: str) -> pd.Series:
         for k in value_keys.values():
             st.session_state.setdefault(k, True)
         kept = [v for v, k in value_keys.items() if st.session_state[k]]
+        search_key = f"{base}__search"
+        visible = _search_matches(list(counts.index), st.session_state.get(search_key, ""))
         all_key = f"{base}__all"
-        st.session_state[all_key] = len(kept) == len(counts)
+        st.session_state[all_key] = bool(visible) and all(st.session_state[value_keys[v]] for v in visible)
         label = column if len(kept) == len(counts) else f"{column} ({len(kept)} of {len(counts)})"
         with buttons[n % len(buttons)].popover(label, icon=":material/filter_list:", use_container_width=True):
             st.caption(f"{column} · {total} variants")
-            st.checkbox("Select all", key=all_key, on_change=_set_all, args=(all_key, list(value_keys.values())))
-            for value, count in counts.items():
+            typed = st.text_input("Search", key=search_key, placeholder="Search", label_visibility="collapsed")
+            st.checkbox("Select all search results" if typed.strip() else "Select all", key=all_key,
+                        on_change=_set_all, args=(all_key, [value_keys[v] for v in visible]))
+            if not visible:
+                st.caption("No value matches.")
+            for value in visible:
+                count = int(counts[value])
                 st.checkbox(f"{value} — {count} ({count / total:.0%})", key=value_keys[value])
         mask &= values.isin(kept)
     shown = int(mask.sum())
@@ -1014,7 +1027,7 @@ def batch_page() -> None:
         settings.second_peak_cutoff, settings.gap_open_penalty, settings.delins_cutoff, settings.first_number,
     )
     if run_clicked:
-        summary, rows, reports = [], [], {}
+        summary, rows, reports, results = [], [], {}, {}
         progress = st.progress(0.0, text="Starting…")
         for i, pair in enumerate(pairs):
             progress.progress(i / len(pairs), text=f"Analysing {pair.sample} ({i + 1} of {len(pairs)})…")
@@ -1048,11 +1061,13 @@ def batch_page() -> None:
             if acmg.human_transcript(reference):
                 exons.annotate(result)
                 score_acmg(result)
-            for v in result.variants:
-                rows.append({"sample": pair.sample, **v.to_dict()})
+            for index, v in enumerate(result.variants):
+                rows.append({"sample": pair.sample, "_index": index, **v.to_dict()})
             reports[pair.sample] = to_pdf_report(result, pair.forward or "", pair.reverse or "", pair.sample)
+            results[pair.sample] = result  # kept so that the peaks of any variant can be shown
         progress.empty()
-        st.session_state["batch"] = {"signature": signature, "summary": summary, "rows": rows, "reports": reports}
+        st.session_state["batch"] = {"signature": signature, "summary": summary, "rows": rows, "reports": reports,
+                                     "results": results}
 
     batch = st.session_state.get("batch")
     current = batch is not None and batch["signature"] == signature
@@ -1075,7 +1090,7 @@ def batch_page() -> None:
                 '<div class="ss-tiles">' + "".join(f'<div class="ss-tile"><div class="n">{n}</div><div class="l">{l}</div></div>' for n, l in tiles) + "</div>",
                 unsafe_allow_html=True,
             )
-            by_sample, all_variants, downloads = st.tabs(["Samples", "All variants", "Download"])
+            all_variants, by_sample, downloads = st.tabs(["All variants", "Samples", "Download"])
             with by_sample:
                 st.dataframe(pd.DataFrame(batch["summary"]), width="stretch", hide_index=True)
             with all_variants:
@@ -1098,13 +1113,27 @@ def batch_page() -> None:
                             }
                             for r in listed
                         ])
-                    batch_table = batch_table[table_filters(batch_table, f"batch_{abs(hash(str(batch['signature']))) % 10**8}")].reset_index(drop=True)
-                    st.dataframe(batch_table, width="stretch", hide_index=True)
+                    mask = table_filters(batch_table, f"batch_{abs(hash(str(batch['signature']))) % 10**8}")
+                    batch_table = batch_table[mask].reset_index(drop=True)
+                    refs_shown = [(r["sample"], r["_index"]) for r, keep in zip(listed, mask) if keep]
+                    if not refs_shown:
+                        st.info("No variant passes the filters. Tick more values above the table.")
+                    else:
+                        st.caption("Click a row to see that variant's peaks below.")
+                        event = st.dataframe(batch_table, width="stretch", hide_index=True, on_select="rerun",
+                                             selection_mode="single-row", key="batch_variant_table")
+                        picked = event.selection.rows if event and event.selection else []
+                        if picked and picked[0] < len(refs_shown):
+                            sample, index = refs_shown[picked[0]]
+                            sample_result = batch.get("results", {}).get(sample)
+                            if sample_result is not None and index < len(sample_result.variants):
+                                st.markdown(f"**Sample {sample}**")
+                                show_variant(sample_result, sample_result.variants[index])
             with downloads:
                 import csv
 
                 out = io.StringIO()
-                writer = csv.DictWriter(out, fieldnames=["sample"] + COLUMNS, delimiter="\t", lineterminator="\n")
+                writer = csv.DictWriter(out, fieldnames=["sample"] + COLUMNS, delimiter="\t", lineterminator="\n", extrasaction="ignore")
                 writer.writeheader()
                 writer.writerows(rows)
                 archive = io.BytesIO()
