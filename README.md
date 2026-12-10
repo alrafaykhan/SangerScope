@@ -63,7 +63,11 @@ In cases with heterozygous indel variants, adjust the "Bases to use" slider in o
 
 **Many samples (batch):** choose "Many samples (batch)" at the top, pick one reference and add the trace files of all samples at once. Forward and reverse files are paired by their names (`sample_F.ab1` / `sample_R.ab1`, also `Fwd` / `Rev`, `Forward` / `Reverse`; a plate well after the direction is ignored). Check the pairing table and run. The "All variants" table lists the variants of every sample; click a row to see that variant's peaks in its sample's traces. Download one table with all variants and a zip with one PDF report per sample. In batch mode the suggested trimming is applied without review, so heterozygous indels whose double peaks are trimmed away are not detected; samples marked "trimming needs review" should be opened as one sample.
 
+<img src="fig/fig_batch.png">
+
 **Identify organism (BLAST):** choose "Identify organism (BLAST)" at the top and add one trace file, for example a 16S rRNA read of a bacterium, an ITS read of a fungus or a gene of a virus. Check the trimming, choose the database (16S rRNA type strains for bacteria and archaea, ITS for fungi, virus sequences, or any organism) and press "Search NCBI BLAST". The trimmed sequence is sent to NCBI BLAST, and the best matches are listed with their percent identity and how much of the read they cover, with a one-line conclusion. For 16S, the common rule of thumb (CLSI MM18) is at least 99% identity for a species and at least 97% for a genus. Closely related species can share the same 16S sequence, and a single read rarely separates strains; SangerScope then lists the species it cannot tell apart. A search usually takes one to several minutes, longer when NCBI is busy. Unlike the rest of SangerScope, this sends the sequence itself to NCBI. The sequence can also be downloaded as FASTA. From the command line: `sangerscope identify sample.ab1 --database 16s`.
+
+<img src="fig/fig_identify.png">
 
 For human genes, ★ marks the **MANE Select** transcript, the one recommended for clinical reporting (MANE v1.5). The built-in transcripts date from 2021; where the current MANE Select version is newer, the current version number is shown.
 
