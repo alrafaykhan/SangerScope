@@ -1,7 +1,8 @@
-"""Identify the organism a Sanger read comes from, with NCBI BLAST.
+"""Identify the organism a Sanger read comes from.
 
-The trimmed base calls of the trace are sent to NCBI's public BLAST service
-and the best-matching sequences are reported with their percent identity and
+Bacteria, archaea and fungi are searched on this computer (see localsearch).
+For viruses and other organisms the trimmed base calls of the trace are sent
+to NCBI's public BLAST service and the best-matching sequences are reported with their percent identity and
 query coverage. NCBI asks automated clients to wait for the estimated search
 time before the first check and then to check at most once a minute, so a
 search takes from about one to several minutes. Only the sequence is sent.
@@ -30,13 +31,33 @@ MAX_WAIT = 20 * 60
 #: can account for about 1% on a single Sanger read)
 CLOSE_IDENTITY = 1.0
 
-# name shown -> (BLAST database, Entrez query limiting it, or "")
+#: NCBI's own estimate above which a search is not waited for (its queue can be hours long for automated searches)
+MAX_ESTIMATE = 10 * 60
+LOCAL = "local"
+# name shown -> (BLAST database, Entrez query limiting it, or ""); LOCAL databases are searched on this computer
 DATABASES = {
-    "Bacteria and archaea: 16S rRNA, type strains": ("rRNA_typestrains/16S_ribosomal_RNA", ""),
-    "Fungi: ITS region (RefSeq)": ("ITS_RefSeq_Fungi", ""),
-    "Viruses: all virus sequences in GenBank": ("core_nt", "txid10239[Organism:exp]"),
-    "Any organism: core nucleotide database": ("core_nt", ""),
+    "Bacteria and archaea: 16S rRNA, type strains": (LOCAL, "16s"),
+    "Fungi: ITS region (RefSeq)": (LOCAL, "its"),
+    "Viruses: all virus sequences in GenBank (NCBI BLAST)": ("core_nt", "txid10239[Organism:exp]"),
+    "Any organism: core nucleotide database (NCBI BLAST)": ("core_nt", ""),
 }
+
+
+def is_local(database_name: str) -> bool:
+    return DATABASES[database_name][0] == LOCAL
+
+
+def web_search_url(sequence: str, database_name: str) -> str:
+    """The NCBI BLAST web page with the sequence and database filled in, for searching in the browser."""
+    database, entrez = DATABASES[database_name]
+    if database == LOCAL:
+        database = {"16s": "rRNA_typestrains/16S_ribosomal_RNA", "its": "ITS_RefSeq_Fungi"}[entrez]
+        entrez = ""
+    params = {"PROGRAM": "blastn", "PAGE_TYPE": "BlastSearch", "MEGABLAST": "on", "DATABASE": database,
+              "QUERY": sequence}
+    if entrez:
+        params["ENTREZ_QUERY"] = entrez
+    return f"{BLAST_URL}?{urllib.parse.urlencode(params)}"
 
 
 class BlastError(Exception):
@@ -53,6 +74,7 @@ class Hit:
     evalue: float
     bit_score: float
     aligned: int
+    taxid: int = 0
 
     @property
     def url(self) -> str:
@@ -71,7 +93,8 @@ class Identification:
 
     @property
     def url(self) -> str:
-        return f"{BLAST_URL}?CMD=Get&RID={self.rid}"
+        """The result at NCBI; empty for a search done on this computer."""
+        return f"{BLAST_URL}?CMD=Get&RID={self.rid}" if self.rid else ""
 
 
 def _request(params: dict, timeout: int = 120) -> str:
@@ -99,7 +122,7 @@ def submit(sequence: str, database_name: str) -> tuple[str, int]:
         raise BlastError("The sequence is too short to identify (fewer than 50 bases after trimming).")
     database, entrez = DATABASES[database_name]
     params = {"CMD": "Put", "PROGRAM": "blastn", "MEGABLAST": "on", "DATABASE": database,
-              "QUERY": sequence, "HITLIST_SIZE": "25"}
+              "QUERY": sequence, "HITLIST_SIZE": "50" if entrez else "25"}
     if entrez:
         params["ENTREZ_QUERY"] = entrez
     page = _request(params)
@@ -145,10 +168,31 @@ def fetch(rid: str, database_name: str) -> Identification:
             species=species, title=title, accession=description.get("accession", ""),
             identity=100.0 * best["identity"] / best["align_len"], coverage=100.0 * len(covered) / query_length,
             evalue=float(best["evalue"]), bit_score=float(best["bit_score"]), aligned=int(best["align_len"]),
+            taxid=int(description.get("taxid") or 0),
         ))
+    if "txid10239" in DATABASES.get(database_name, ("", ""))[1]:
+        hits = only_viruses(hits)
     result = Identification(rid, database_name, query_length, hits)
     interpret(result)
     return result
+
+
+def only_viruses(hits: list[Hit]) -> list[Hit]:
+    """Drop the non-viral records that NCBI's virus filter lets through (bacterial genomes annotated with a
+    prophage, for example), using the NCBI Taxonomy division of each hit. Kept unchanged if Taxonomy cannot be
+    reached."""
+    taxids = sorted({h.taxid for h in hits if h.taxid})
+    if not taxids:
+        return hits
+    url = ("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=taxonomy&retmode=json&tool=sangerscope&id="
+           + ",".join(map(str, taxids)))
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": TOOL}), timeout=60) as response:
+            summary = json.loads(response.read())["result"]
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError):
+        return hits
+    viral = {int(t) for t in summary.get("uids", []) if summary.get(t, {}).get("division") in ("viruses", "phages")}
+    return [h for h in hits if h.taxid in viral]
 
 
 def interpret(result: Identification) -> None:
@@ -190,9 +234,18 @@ def interpret(result: Identification) -> None:
 
 
 def identify(sequence: str, database_name: str, progress=None) -> Identification:
-    """Submit, wait (following NCBI's polling rules) and return the result."""
+    """Search on this computer, or submit to NCBI BLAST, wait (following NCBI's polling rules) and return the result."""
+    if is_local(database_name):
+        from .localsearch import search
+
+        return search(sequence, DATABASES[database_name][1], database_name)
     rid, estimate = submit(sequence, database_name)
     started = time.time()
+    if estimate > MAX_ESTIMATE:
+        hours = estimate / 3600
+        wait = f"about {hours:.0f} hours" if hours >= 1.5 else f"about {estimate // 60} minutes"
+        raise BlastError(f"NCBI BLAST is very busy: it estimates {wait} for this search. The search stays queued "
+                         f"at NCBI and can be opened later: {BLAST_URL}?CMD=Get&RID={rid}")
     if progress:
         progress(rid, 0, estimate)
     time.sleep(max(15, min(estimate, 60)))

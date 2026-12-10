@@ -65,7 +65,10 @@ In cases with heterozygous indel variants, adjust the "Bases to use" slider in o
 
 <img src="fig/fig_batch.png">
 
-**Identify organism (BLAST):** choose "Identify organism (BLAST)" at the top and add one trace file, for example a 16S rRNA read of a bacterium, an ITS read of a fungus or a gene of a virus. Check the trimming, choose the database (16S rRNA type strains for bacteria and archaea, ITS for fungi, virus sequences, or any organism) and press "Search NCBI BLAST". The trimmed sequence is sent to NCBI BLAST, and the best matches are listed with their percent identity and how much of the read they cover, with a one-line conclusion. For 16S, the common rule of thumb (CLSI MM18) is at least 99% identity for a species and at least 97% for a genus. Closely related species can share the same 16S sequence, and a single read rarely separates strains; SangerScope then lists the species it cannot tell apart. A search usually takes one to several minutes, longer when NCBI is busy. Unlike the rest of SangerScope, this sends the sequence itself to NCBI. The sequence can also be downloaded as FASTA. From the command line: `sangerscope identify sample.ab1 --database 16s`.
+**Identify organism:** choose "Identify organism" at the top and add one trace file, for example a 16S rRNA read of a bacterium, an ITS read of a fungus or a gene of a virus. Check the trimming, choose the database and press "Search". The best matches are listed with their percent identity and how much of the read they cover, with a one-line conclusion.<br>
+&nbsp;&nbsp;- **Bacteria and archaea (16S rRNA, type strains) and fungi (ITS)** are searched **on this computer** in a few seconds, against NCBI's curated RefSeq reference sequences (the same sequences as the BLAST databases "16S_ribosomal_RNA" and "ITS_RefSeq_Fungi"). The first search downloads them once from NCBI's file server (about 8 MB for 16S, 3 MB for ITS, kept in the `.sangerscope/identify` folder of your user folder); after that it works offline and the sequence is not sent anywhere. The search works like BLAST: candidates sharing the most 12-base words with the read, on either strand, are aligned to it; in a comparison with NCBI BLAST+ (megablast) on 120 test reads, the best match and its identity agreed in all cases.<br>
+&nbsp;&nbsp;- **Viruses and any organism** are searched at **NCBI BLAST**, which sends the sequence itself to NCBI. When NCBI is busy its queue for automated searches can be hours long; SangerScope then says so at once and gives the link where the queued search can be opened later. "Search on the NCBI BLAST website" opens the BLAST web page with the sequence filled in.<br>
+For 16S, the common rule of thumb (CLSI MM18) is at least 99% identity for a species and at least 97% for a genus. Closely related species can share the same 16S sequence, and a single read rarely separates strains; SangerScope then lists the species it cannot tell apart. The sequence can also be downloaded as FASTA. From the command line: `sangerscope identify sample.ab1 --database 16s` (or `its`, `virus`, `all`).
 
 <img src="fig/fig_identify.png">
 
@@ -136,5 +139,5 @@ Trimming view of the whole trace, peak height control, heterozygous indel view a
 ClinVar and Franklin links and genome positions (hg38, hg19) for human variants <br>
 Exon/intron number, automated ACMG classification (GeneBe) and ClinVar classification for human variants <br>
 PDF report, variant table (TSV, CSV) and JSON export <br>
-Organism identification with NCBI BLAST <br>
+Organism identification: bacteria and fungi on this computer, viruses with NCBI BLAST <br>
 Windows installer, and installation by one PowerShell line <br>

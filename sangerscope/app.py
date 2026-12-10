@@ -1017,7 +1017,7 @@ def show_variant(result: Result, variant) -> None:
 
 
 def identify_page() -> None:
-    """Which organism does a read come from? Searches NCBI BLAST with the trimmed sequence."""
+    """Which organism does a read come from? Searches NCBI's reference sequences with the trimmed read."""
     from sangerscope import identify
 
     with st.container(border=True):
@@ -1037,16 +1037,30 @@ def identify_page() -> None:
         sequence = identify.read_sequence(raw_trace(data), trim)
         database = st.selectbox(
             "Database", list(identify.DATABASES),
-            help="16S rRNA (type strains) is best for bacteria, ITS for fungi. 'Any organism' searches far more "
-                 "sequences, including uncurated ones, and is slower.",
+            help="16S rRNA (type strains) is best for bacteria, ITS for fungi; both are searched on this computer "
+                 "in seconds. Viruses and 'Any organism' are searched at NCBI BLAST, which can take minutes to hours "
+                 "when NCBI is busy.",
         )
-        st.caption(
-            f"{len(sequence)} bases will be sent to NCBI BLAST (blast.ncbi.nlm.nih.gov). Unlike the rest of "
-            "SangerScope, this sends the sequence itself. A search usually takes one to several minutes."
-        )
-        st.download_button("Download the sequence (FASTA)", f">{Path(upload.name).stem}\n{sequence}\n",
-                           f"{Path(upload.name).stem}.fasta", "text/plain")
-        search_clicked = st.button("Search NCBI BLAST", type="primary", width="stretch")
+        local = identify.is_local(database)
+        if local:
+            from sangerscope import localsearch
+
+            collection = identify.DATABASES[database][1]
+            first_time = "" if localsearch.is_downloaded(collection) else (
+                f" The first search downloads NCBI's reference sequences once (about {localsearch.SIZES[collection]}).")
+            st.caption(f"{len(sequence)} bases are searched on this computer against NCBI's curated reference "
+                       f"sequences; the sequence is not sent anywhere.{first_time}")
+        else:
+            st.caption(
+                f"{len(sequence)} bases will be sent to NCBI BLAST (blast.ncbi.nlm.nih.gov). Unlike the rest of "
+                "SangerScope, this sends the sequence itself. A search takes minutes, or much longer when NCBI is busy."
+            )
+        buttons = st.columns(2)
+        buttons[0].download_button("Download the sequence (FASTA)", f">{Path(upload.name).stem}\n{sequence}\n",
+                                   f"{Path(upload.name).stem}.fasta", "text/plain", width="stretch")
+        buttons[1].link_button("Search on the NCBI BLAST website ↗", identify.web_search_url(sequence, database),
+                               width="stretch")
+        search_clicked = st.button("Search" if local else "Search NCBI BLAST", type="primary", width="stretch")
 
     signature = (digest(data), sequence, database)
     if search_clicked:
@@ -1056,8 +1070,12 @@ def identify_page() -> None:
             box.info(f"Searching NCBI BLAST (request {rid}): {waited // 60} min {waited % 60:02d} s so far, "
                      f"NCBI estimated {estimate} s. NCBI is checked once a minute.")
 
+        if local and not localsearch.is_downloaded(collection):
+            message = f"Downloading NCBI's reference sequences (about {localsearch.SIZES[collection]}, only once)…"
+        else:
+            message = "Searching…" if local else "Waiting for NCBI BLAST…"
         try:
-            with st.spinner("Waiting for NCBI BLAST…"):
+            with st.spinner(message):
                 st.session_state["identification"] = (signature, identify.identify(sequence, database, progress))
         except identify.BlastError as ex:
             box.empty()
@@ -1074,8 +1092,9 @@ def identify_page() -> None:
             colour = {"species": "#0f766e", "genus": "#b45309"}.get(result.level, "#8a1c1c")
             st.markdown(
                 f'<div class="ss-variant" style="border-left-color:{colour}"><div class="sub">{result.database}</div>'
-                f'<div class="name" style="font-size:18px">{result.summary}</div>'
-                f'<div class="sub"><a href="{result.url}" target="_blank">Open the full result at NCBI ↗</a></div></div>',
+                f'<div style="font-size:17px;font-weight:600;line-height:1.5;margin:4px 0">{result.summary}</div>'
+                + (f'<div class="sub"><a href="{result.url}" target="_blank">Open the full result at NCBI ↗</a></div>'
+                   if result.url else "") + "</div>",
                 unsafe_allow_html=True,
             )
             if result.database.startswith("Bacteria"):
@@ -1083,8 +1102,9 @@ def identify_page() -> None:
                            "Closely related species can share the same 16S sequence; a single read rarely separates strains.")
             if result.hits:
                 st.dataframe(pd.DataFrame([
-                    {"Organism": h.species, "Identity": f"{h.identity:.1f}%", "Query cover": f"{h.coverage:.0f}%",
-                     "E-value": f"{h.evalue:.1e}", "Accession": h.url, "Description": h.title}
+                    {"Organism": h.species, "Identity": f"{h.identity:.1f}%", "Query cover": f"{h.coverage:.0f}%"}
+                    | ({"E-value": f"{h.evalue:.1e}"} if result.url else {})
+                    | {"Accession": h.url, "Description": h.title}
                     for h in result.hits[:15]
                 ]), width="stretch", hide_index=True,
                     column_config={"Accession": st.column_config.LinkColumn("Accession", display_text=r"nuccore/(.*)$")})
@@ -1284,13 +1304,13 @@ def footer() -> None:
 def main() -> None:
     hero()
     mode = st.radio(
-        "Mode", ["One sample", "Many samples (batch)", "Identify organism (BLAST)"], horizontal=True,
+        "Mode", ["One sample", "Many samples (batch)", "Identify organism"], horizontal=True,
         label_visibility="collapsed", key="mode",
     )
     if mode == "Many samples (batch)":
         batch_page()
         return
-    if mode == "Identify organism (BLAST)":
+    if mode == "Identify organism":
         identify_page()
         return
     steps = st.empty()

@@ -188,27 +188,32 @@ def cmd_fetch(args) -> int:
 
 
 def cmd_identify(args) -> int:
-    """Identify the organism of a trace with NCBI BLAST."""
+    """Identify the organism of a trace: on this computer (16S, ITS) or with NCBI BLAST (viruses, any organism)."""
     from . import identify
     from .trace import Trace
 
-    names = {"16s": "Bacteria and archaea: 16S rRNA, type strains", "its": "Fungi: ITS region (RefSeq)",
-             "virus": "Viruses: all virus sequences in GenBank", "all": "Any organism: core nucleotide database"}
+    names = dict(zip(["16s", "its", "virus", "all"], identify.DATABASES))
+    database = names[args.database]
     try:
         trace = Trace.from_file(args.trace)
         sequence = identify.read_sequence(trace, trace.suggested_trim())
-        print(f"Searching NCBI BLAST with {len(sequence)} bases (this usually takes one to several minutes)...",
-              file=sys.stderr)
-        result = identify.identify(sequence, names[args.database],
+        if identify.is_local(database):
+            print(f"Searching {len(sequence)} bases on this computer (the first search downloads NCBI's reference "
+                  "sequences once)...", file=sys.stderr)
+        else:
+            print(f"Searching NCBI BLAST with {len(sequence)} bases (this takes minutes, longer when NCBI is busy)...",
+                  file=sys.stderr)
+        result = identify.identify(sequence, database,
                                    lambda rid, waited, est: print(f"  request {rid}: {waited} s", file=sys.stderr))
     except (identify.BlastError, OSError, ValueError) as ex:
         print(f"error: {ex}", file=sys.stderr)
         return 1
     print(result.summary)
-    print(f"Full result: {result.url}")
-    print("organism\tidentity\tquery_cover\tevalue\taccession")
+    if result.url:
+        print(f"Full result: {result.url}")
+    print("organism\tidentity\tquery_cover\taccession\tdescription")
     for h in result.hits[: args.top]:
-        print(f"{h.species}\t{h.identity:.1f}\t{h.coverage:.0f}\t{h.evalue:.1e}\t{h.accession}")
+        print(f"{h.species}\t{h.identity:.1f}\t{h.coverage:.0f}\t{h.accession}\t{h.title}")
     return 0
 
 
@@ -300,10 +305,10 @@ def main(argv: list[str] | None = None) -> int:
     fetch.add_argument("--accession", help="NCBI nucleotide accession, for example NC_000962.3")
     fetch.set_defaults(func=cmd_fetch)
 
-    ident = sub.add_parser("identify", help="identify the organism of a trace with NCBI BLAST (sends the sequence to NCBI)")
+    ident = sub.add_parser("identify", help="identify the organism of a trace (16S/ITS on this computer; virus/all with NCBI BLAST)")
     ident.add_argument("trace", help="trace file (.ab1)")
     ident.add_argument("--database", choices=["16s", "its", "virus", "all"], default="16s",
-                       help="16s: bacteria and archaea (default); its: fungi; virus: viruses; all: any organism")
+                       help="16s: bacteria and archaea (default); its: fungi; virus: viruses; all: any organism. virus and all send the sequence to NCBI BLAST")
     ident.add_argument("--top", type=int, default=10, help="number of matches to list (default 10)")
     ident.set_defaults(func=cmd_identify)
 
