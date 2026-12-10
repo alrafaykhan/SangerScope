@@ -187,6 +187,31 @@ def cmd_fetch(args) -> int:
     return 0
 
 
+def cmd_identify(args) -> int:
+    """Identify the organism of a trace with NCBI BLAST."""
+    from . import identify
+    from .trace import Trace
+
+    names = {"16s": "Bacteria and archaea: 16S rRNA, type strains", "its": "Fungi: ITS region (RefSeq)",
+             "virus": "Viruses: all virus sequences in GenBank", "all": "Any organism: core nucleotide database"}
+    try:
+        trace = Trace.from_file(args.trace)
+        sequence = identify.read_sequence(trace, trace.suggested_trim())
+        print(f"Searching NCBI BLAST with {len(sequence)} bases (this usually takes one to several minutes)...",
+              file=sys.stderr)
+        result = identify.identify(sequence, names[args.database],
+                                   lambda rid, waited, est: print(f"  request {rid}: {waited} s", file=sys.stderr))
+    except (identify.BlastError, OSError, ValueError) as ex:
+        print(f"error: {ex}", file=sys.stderr)
+        return 1
+    print(result.summary)
+    print(f"Full result: {result.url}")
+    print("organism\tidentity\tquery_cover\tevalue\taccession")
+    for h in result.hits[: args.top]:
+        print(f"{h.species}\t{h.identity:.1f}\t{h.coverage:.0f}\t{h.evalue:.1e}\t{h.accession}")
+    return 0
+
+
 def _free_port(preferred: int) -> int:
     """`preferred` if nothing listens on it, otherwise a free port chosen by the system."""
     import socket
@@ -274,6 +299,13 @@ def main(argv: list[str] | None = None) -> int:
     fetch.add_argument("--gene", help="gene name, for example rpoB")
     fetch.add_argument("--accession", help="NCBI nucleotide accession, for example NC_000962.3")
     fetch.set_defaults(func=cmd_fetch)
+
+    ident = sub.add_parser("identify", help="identify the organism of a trace with NCBI BLAST (sends the sequence to NCBI)")
+    ident.add_argument("trace", help="trace file (.ab1)")
+    ident.add_argument("--database", choices=["16s", "its", "virus", "all"], default="16s",
+                       help="16s: bacteria and archaea (default); its: fungi; virus: viruses; all: any organism")
+    ident.add_argument("--top", type=int, default=10, help="number of matches to list (default 10)")
+    ident.set_defaults(func=cmd_identify)
 
     app = sub.add_parser("app", help="start the browser interface")
     app.add_argument("--port", type=int, default=None)

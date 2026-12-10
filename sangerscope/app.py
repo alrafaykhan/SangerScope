@@ -594,6 +594,14 @@ def _set_values(store_key: str, values: list, on: bool, version_key: str) -> Non
     st.session_state[version_key] = st.session_state.get(version_key, 0) + 1
 
 
+def _reset_filters(entries: list) -> None:
+    """entries: (store key, all values, version key, search key) per column."""
+    for store_key, values, version_key, search_key in entries:
+        st.session_state[store_key] = set(values)
+        st.session_state[version_key] = st.session_state.get(version_key, 0) + 1
+        st.session_state[search_key] = ""
+
+
 def _search_matches(values, text: str) -> list:
     """Values containing the typed text, ignoring case."""
     text = text.strip().lower()
@@ -614,6 +622,7 @@ def table_filters(table: pd.DataFrame, key: str) -> pd.Series:
         return mask
     total = len(table)
     buttons = st.columns(min(len(columns), 5))
+    reset_entries = []
     for n, column in enumerate(columns):
         values = table[column].astype(str)
         counts = values.value_counts()
@@ -625,6 +634,7 @@ def table_filters(table: pd.DataFrame, key: str) -> pd.Series:
         visible = _search_matches(list(counts.index), st.session_state.get(search_key, ""))
         version_key = f"{base}__version"
         version = st.session_state.get(version_key, 0)
+        reset_entries.append((store_key, list(counts.index), version_key, search_key))
         widget_keys = {v: f"{base}_{hashlib.md5(v.encode()).hexdigest()[:10]}_{version}" for v in counts.index}
         label = column if len(kept) == len(counts) else f"{column} ({len(kept)} of {len(counts)})"
         with buttons[n % len(buttons)].popover(label, icon=":material/filter_list:", use_container_width=True):
@@ -645,7 +655,10 @@ def table_filters(table: pd.DataFrame, key: str) -> pd.Series:
         mask &= values.isin(kept)
     shown = int(mask.sum())
     if shown < total:
-        st.caption(f"Showing {shown} of {total} variants ({shown / total:.0%}) after filtering.")
+        left, right = st.columns([4, 1])
+        left.caption(f"Showing {shown} of {total} variants ({shown / total:.0%}) after filtering.")
+        right.button("Reset filters", icon=":material/filter_list_off:", key=f"filter_{key}__reset",
+                     on_click=_reset_filters, args=(reset_entries,), use_container_width=True)
     return mask
 
 
@@ -1003,6 +1016,81 @@ def show_variant(result: Result, variant) -> None:
 # ----------------------------------------------------------------------------- page
 
 
+def identify_page() -> None:
+    """Which organism does a read come from? Searches NCBI BLAST with the trimmed sequence."""
+    from sangerscope import identify
+
+    with st.container(border=True):
+        card_title(1, "Trace file", "One .ab1 file, for example a 16S rRNA, ITS or viral gene read.")
+        upload = st.file_uploader("Trace file", type=["ab1", "abi"], key="identify_file", label_visibility="collapsed")
+    if upload is None:
+        st.info("Add a trace file to identify the organism it comes from.")
+        footer()
+        return
+    data = upload.getvalue()
+    with st.container(border=True):
+        card_title(2, "Check trimming and search", "Only good-quality bases should be searched.")
+        trim = trim_panel("Trace", "identify", data)
+        if trim is None:
+            footer()
+            return
+        sequence = identify.read_sequence(raw_trace(data), trim)
+        database = st.selectbox(
+            "Database", list(identify.DATABASES),
+            help="16S rRNA (type strains) is best for bacteria, ITS for fungi. 'Any organism' searches far more "
+                 "sequences, including uncurated ones, and is slower.",
+        )
+        st.caption(
+            f"{len(sequence)} bases will be sent to NCBI BLAST (blast.ncbi.nlm.nih.gov). Unlike the rest of "
+            "SangerScope, this sends the sequence itself. A search usually takes one to several minutes."
+        )
+        st.download_button("Download the sequence (FASTA)", f">{Path(upload.name).stem}\n{sequence}\n",
+                           f"{Path(upload.name).stem}.fasta", "text/plain")
+        search_clicked = st.button("Search NCBI BLAST", type="primary", width="stretch")
+
+    signature = (digest(data), sequence, database)
+    if search_clicked:
+        box = st.empty()
+
+        def progress(rid: str, waited: int, estimate: int) -> None:
+            box.info(f"Searching NCBI BLAST (request {rid}): {waited // 60} min {waited % 60:02d} s so far, "
+                     f"NCBI estimated {estimate} s. NCBI is checked once a minute.")
+
+        try:
+            with st.spinner("Waiting for NCBI BLAST…"):
+                st.session_state["identification"] = (signature, identify.identify(sequence, database, progress))
+        except identify.BlastError as ex:
+            box.empty()
+            st.error(str(ex))
+            footer()
+            return
+        box.empty()
+
+    stored = st.session_state.get("identification")
+    if stored and stored[0] == signature:
+        result = stored[1]
+        with st.container(border=True):
+            card_title(3, "Result")
+            colour = {"species": "#0f766e", "genus": "#b45309"}.get(result.level, "#8a1c1c")
+            st.markdown(
+                f'<div class="ss-variant" style="border-left-color:{colour}"><div class="sub">{result.database}</div>'
+                f'<div class="name" style="font-size:18px">{result.summary}</div>'
+                f'<div class="sub"><a href="{result.url}" target="_blank">Open the full result at NCBI ↗</a></div></div>',
+                unsafe_allow_html=True,
+            )
+            if result.database.startswith("Bacteria"):
+                st.caption("16S rRNA rule of thumb (CLSI MM18): ≥99% identity supports the species, ≥97% the genus. "
+                           "Closely related species can share the same 16S sequence; a single read rarely separates strains.")
+            if result.hits:
+                st.dataframe(pd.DataFrame([
+                    {"Organism": h.species, "Identity": f"{h.identity:.1f}%", "Query cover": f"{h.coverage:.0f}%",
+                     "E-value": f"{h.evalue:.1e}", "Accession": h.url, "Description": h.title}
+                    for h in result.hits[:15]
+                ]), width="stretch", hide_index=True,
+                    column_config={"Accession": st.column_config.LinkColumn("Accession", display_text=r"nuccore/(.*)$")})
+    footer()
+
+
 BATCH_STEPS = ["Choose the reference", "Add all trace files", "Check the pairing and run", "Review the results"]
 
 
@@ -1196,10 +1284,14 @@ def footer() -> None:
 def main() -> None:
     hero()
     mode = st.radio(
-        "Mode", ["One sample", "Many samples (batch)"], horizontal=True, label_visibility="collapsed", key="mode",
+        "Mode", ["One sample", "Many samples (batch)", "Identify organism (BLAST)"], horizontal=True,
+        label_visibility="collapsed", key="mode",
     )
-    if mode != "One sample":
+    if mode == "Many samples (batch)":
         batch_page()
+        return
+    if mode == "Identify organism (BLAST)":
+        identify_page()
         return
     steps = st.empty()
 

@@ -30,4 +30,6 @@ sent anywhere. The program contacts other servers only in these cases:
   ACMG classification: only the genome positions of the variants are sent.
 - NCBI, after the analysis of a human gene, for the exon structure of the transcript: only the
   transcript accession is sent.
+- NCBI BLAST, only when the user presses "Search NCBI BLAST" in "Identify organism": the
+  trimmed sequence of that trace is sent.
 - ClinVar and Franklin, only when the user clicks the link of a variant.
