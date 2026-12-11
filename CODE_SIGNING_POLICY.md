@@ -30,8 +30,9 @@ sent anywhere. The program contacts other servers only in these cases:
   ACMG classification: only the genome positions of the variants are sent.
 - NCBI, after the analysis of a human gene, for the exon structure of the transcript: only the
   transcript accession is sent.
-- NCBI's file server, the first time bacteria or fungi are identified in "Identify organism": the
-  reference sequences are downloaded once; nothing is sent. The search itself runs on the computer.
+- NCBI's file server, the first time a database is used in "Identify organism" (bacteria, fungi or
+  viruses), or when the user presses "Update": the reference sequences are downloaded; nothing is
+  sent. The search itself runs on the computer.
 - NCBI BLAST, only when the user searches viruses or any organism in "Identify organism": the
   trimmed sequence of that trace is sent, and the taxonomy IDs of the matches are looked up.
 - ClinVar and Franklin, only when the user clicks the link of a variant.

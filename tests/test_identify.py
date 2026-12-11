@@ -133,3 +133,102 @@ def test_virus_search_drops_non_viral_records(monkeypatch):
     hits = [identify.Hit("Escherichia coli", "E. coli chromosome", "CP1", 99.6, 100, 0, 900, 500, taxid=562),
             identify.Hit("Escherichia phage lambda", "lambda", "NC_001416", 97.0, 100, 0, 850, 500, taxid=10710)]
     assert [h.species for h in identify.only_viruses(hits)] == ["Escherichia phage lambda"]
+
+
+# ----------------------------------------------------------------------------- reads: joining, mixed samples, reports
+
+def _traces(sequence, other=None, seed=1):
+    """A forward and a reverse trace file of `sequence` (reads 5'->3' from both ends, overlapping in the middle)."""
+    import random
+
+    from synth import simulate_ab1
+
+    from sangerscope.trace import Trace
+
+    rng = random.Random(seed)
+    n = len(sequence)
+    fwd = sequence[: n * 2 // 3]
+    rev = sequence[n // 3 :].translate(str.maketrans("ACGT", "TGCA"))[::-1]
+    fwd2 = other[: len(fwd)] if other else fwd
+    rev2 = other[n // 3 :].translate(str.maketrans("ACGT", "TGCA"))[::-1][: len(rev)] if other else rev
+    return (Trace.from_bytes(simulate_ab1(fwd, fwd2, rng)), Trace.from_bytes(simulate_ab1(rev, rev2, rng)))
+
+
+def test_forward_and_reverse_reads_are_joined(small_collection):
+    base, _ = small_collection
+    sequence = base[100:1300]
+    fwd, rev = _traces(sequence)
+    reads = [identify.read_trace(fwd, fwd.suggested_trim(), "Forward", "s_F.ab1"),
+             identify.read_trace(rev, rev.suggested_trim(), "Reverse", "s_R.ab1")]
+    query = identify.build_query(reads)
+    assert query.overlap > 300 and "combined" in query.description and not query.notes
+    assert len(query.sequence) > len(reads[0].sequence) + 300
+    assert query.sequence in sequence  # the joined read is the original sequence (without the trimmed ends)
+    result = identify.identify(query.sequence, DB_16S)
+    assert result.hits[0].species == "Escherichia coli" and result.hits[0].identity == pytest.approx(100)
+
+
+def test_reads_that_do_not_overlap_are_searched_alone(small_collection):
+    base, others = small_collection
+    fwd, _ = _traces(base[:900])
+    _, rev = _traces(others[0][:900])
+    query = identify.build_query([identify.read_trace(fwd, fwd.suggested_trim(), "Forward"),
+                                  identify.read_trace(rev, rev.suggested_trim(), "Reverse")])
+    assert any("do not overlap" in n for n in query.notes) and query.overlap == 0
+
+
+def test_mixed_sample_is_reported(small_collection):
+    base, others = small_collection
+    fwd, rev = _traces(base[:900], other=others[1][:900])
+    read = identify.read_trace(fwd, fwd.suggested_trim(), "Forward", "mix_F.ab1")
+    assert read.mixed > identify.MIXED_POOR
+    query = identify.build_query([read])
+    assert "more than one organism" in query.notes[0] and query.possibly_mixed
+    from sangerscope import idreport
+
+    sample = idreport.Sample("mix", query=query, result=identify.identify(query.sequence, DB_16S))
+    assert sample.status.startswith("Check: possibly mixed sample")
+    pure = identify.read_trace(*(lambda t: (t, t.suggested_trim()))(_traces(base[:900])[0]), "Forward")
+    assert pure.mixed < identify.MIXED_CHECK
+
+
+def test_lookalike_group_and_genus_summary(monkeypatch):
+    result = run_fetch(monkeypatch, [
+        ("Escherichia coli", "E. coli 16S", "NR_1.1", 497, 500, 924),
+        ("Shigella flexneri", "S. flexneri 16S", "NR_2.1", 496, 500, 920),
+    ])
+    assert result.group == "Escherichia coli / Shigella" and "ipaH" in result.group_advice
+    assert result.genus_summary == "The best matches belong to the genera Escherichia and Shigella."
+    same = run_fetch(monkeypatch, [
+        ("Staphylococcus aureus", "S. aureus", "NR_3.1", 500, 500, 924),
+        ("Staphylococcus argenteus", "S. argenteus", "NR_4.1", 498, 500, 920),
+    ])
+    assert same.genus_summary == "All the best matches are in the genus Staphylococcus." and not same.group
+
+
+def test_identification_report_and_table(small_collection):
+    from sangerscope import idreport
+
+    base, _ = small_collection
+    fwd, rev = _traces(base[100:1300])
+    reads = [identify.read_trace(t, t.suggested_trim(), label) for t, label in ((fwd, "Forward"), (rev, "Reverse"))]
+    sample = idreport.Sample("isolate 7", ["7_F.ab1", "7_R.ab1"], identify.build_query(reads))
+    sample.result = identify.identify(sample.query.sequence, DB_16S)
+    failed = idreport.Sample("isolate 8", ["8_F.ab1"], error="The trace file could not be read.")
+    pdf = idreport.to_pdf(sample, "R. Khan")
+    assert pdf.startswith(b"%PDF") and len(pdf) > 2000
+    assert idreport.to_pdf(failed).startswith(b"%PDF")
+    table = idreport.to_tsv([sample, failed]).splitlines()
+    assert table[0].split("\t")[:3] == ["sample", "result", "best_match"]
+    assert table[1].split("\t")[:3] == ["isolate 7", "Species-level match", "Escherichia coli"]
+    assert "could not be read" in table[2]
+    assert "downloaded" in sample.result.database_info
+
+
+def test_reference_set_can_be_updated(small_collection):
+    from sangerscope import localsearch
+
+    first = localsearch.load("16s")
+    assert localsearch.info("16s")["sequences"] == 32
+    localsearch.build("16s", ["NR_9.1 Bacillus solus 16S ribosomal RNA"], [b"ACGT" * 100])
+    assert localsearch.load("16s") is not first and localsearch.info("16s")["sequences"] == 1

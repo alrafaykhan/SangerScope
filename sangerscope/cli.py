@@ -187,34 +187,72 @@ def cmd_fetch(args) -> int:
     return 0
 
 
+IDENTIFY_DATABASES = ["16s", "its", "28s", "virus", "virus-ncbi", "all"]
+
+
 def cmd_identify(args) -> int:
-    """Identify the organism of a trace: on this computer (16S, ITS) or with NCBI BLAST (viruses, any organism)."""
-    from . import identify
+    """Identify the organism of one or more samples; forward and reverse reads (…_F / …_R) are combined."""
+    from pathlib import Path
+
+    from . import identify, idreport
+    from .pairing import pair_files
     from .trace import Trace
 
-    names = dict(zip(["16s", "its", "virus", "all"], identify.DATABASES))
-    database = names[args.database]
-    try:
-        trace = Trace.from_file(args.trace)
-        sequence = identify.read_sequence(trace, trace.suggested_trim())
-        if identify.is_local(database):
-            print(f"Searching {len(sequence)} bases on this computer (the first search downloads NCBI's reference "
-                  "sequences once)...", file=sys.stderr)
-        else:
-            print(f"Searching NCBI BLAST with {len(sequence)} bases (this takes minutes, longer when NCBI is busy)...",
-                  file=sys.stderr)
-        result = identify.identify(sequence, database,
-                                   lambda rid, waited, est: print(f"  request {rid}: {waited} s", file=sys.stderr))
-    except (identify.BlastError, OSError, ValueError) as ex:
-        print(f"error: {ex}", file=sys.stderr)
-        return 1
-    print(result.summary)
-    if result.url:
-        print(f"Full result: {result.url}")
-    print("organism\tidentity\tquery_cover\taccession\tdescription")
-    for h in result.hits[: args.top]:
-        print(f"{h.species}\t{h.identity:.1f}\t{h.coverage:.0f}\t{h.accession}\t{h.title}")
-    return 0
+    database = dict(zip(IDENTIFY_DATABASES, identify.DATABASES))[args.database]
+    paths = {Path(p).name: Path(p) for p in args.traces}
+    pairs = pair_files(list(paths))
+    where = "on this computer" if identify.is_local(database) else "with NCBI BLAST"
+    print(f"Identifying {len(pairs)} sample(s) {where} ({database})...", file=sys.stderr)
+    samples, failed = [], 0
+    for pair in pairs:
+        sample = idreport.Sample(pair.sample, [n for n in (pair.forward, pair.reverse) if n])
+        try:
+            reads = []
+            for label, name in (("Forward", pair.forward), ("Reverse", pair.reverse)):
+                if name:
+                    trace = Trace.from_file(paths[name])
+                    reads.append(identify.read_trace(trace, trace.suggested_trim(), label, name))
+            sample.query = identify.build_query(reads)
+            sample.result = identify.identify(
+                sample.query.sequence, database,
+                lambda rid, waited, est: print(f"  request {rid}: {waited} s", file=sys.stderr),
+                lambda f: print(f"\r  downloading reference sequences: {f:.0%}", end="", file=sys.stderr),
+            )
+        except (identify.BlastError, OSError, ValueError) as ex:
+            sample.error = str(ex)
+            failed += 1
+        samples.append(sample)
+        print(f"\n== {sample.name}" if len(pairs) > 1 else "", end="\n" if len(pairs) > 1 else "")
+        if sample.error:
+            print(f"error: {sample.error}", file=sys.stderr)
+            continue
+        for note in sample.query.notes:
+            print(f"warning: {note}", file=sys.stderr)
+        result = sample.result
+        print(f"Searched: {sample.query.description}")
+        print(result.summary)
+        if result.genus_summary:
+            print(result.genus_summary)
+        if result.group:
+            print(f"Known group: {result.group}. {result.group_advice}")
+        if result.url:
+            print(f"Full result: {result.url}")
+        if result.database_info:
+            print(f"Reference sequences: {result.database_info}")
+        print("organism\tidentity\tquery_cover\taccession\tdescription")
+        for h in result.hits[: args.top]:
+            print(f"{h.species}\t{h.identity:.1f}\t{h.coverage:.0f}\t{h.accession}\t{h.title}")
+    if args.table:
+        Path(args.table).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.table).write_text(idreport.to_tsv(samples), encoding="utf-8")
+        print(f"Table written to {args.table}", file=sys.stderr)
+    if args.report:
+        folder = Path(args.report)
+        folder.mkdir(parents=True, exist_ok=True)
+        for sample in samples:
+            (folder / f"{sample.name}_identification.pdf").write_bytes(idreport.to_pdf(sample, args.analyst or ""))
+        print(f"PDF reports written to {folder}", file=sys.stderr)
+    return 1 if failed == len(samples) else 0
 
 
 def _free_port(preferred: int) -> int:
@@ -305,11 +343,18 @@ def main(argv: list[str] | None = None) -> int:
     fetch.add_argument("--accession", help="NCBI nucleotide accession, for example NC_000962.3")
     fetch.set_defaults(func=cmd_fetch)
 
-    ident = sub.add_parser("identify", help="identify the organism of a trace (16S/ITS on this computer; virus/all with NCBI BLAST)")
-    ident.add_argument("trace", help="trace file (.ab1)")
-    ident.add_argument("--database", choices=["16s", "its", "virus", "all"], default="16s",
-                       help="16s: bacteria and archaea (default); its: fungi; virus: viruses; all: any organism. virus and all send the sequence to NCBI BLAST")
+    ident = sub.add_parser(
+        "identify", help="identify the organism of one or more samples (16S, ITS, 28S and viruses on this computer)")
+    ident.add_argument("traces", nargs="+", help="trace files (.ab1); forward and reverse reads of a sample are "
+                                                 "paired by name (sample_F.ab1, sample_R.ab1) and combined")
+    ident.add_argument("--database", choices=IDENTIFY_DATABASES, default="16s",
+                       help="16s: bacteria and archaea (default); its: fungi; 28s: fungi and yeasts (D1/D2); "
+                            "virus: RefSeq viral genomes (180 MB download on first use); virus-ncbi: all virus "
+                            "sequences, and all: any organism, both at NCBI BLAST (sends the sequence to NCBI)")
     ident.add_argument("--top", type=int, default=10, help="number of matches to list (default 10)")
+    ident.add_argument("--table", help="write a table of all samples (TSV) to this file")
+    ident.add_argument("--report", help="write one PDF report per sample into this folder")
+    ident.add_argument("--analyst", help="analyst name printed on the PDF reports")
     ident.set_defaults(func=cmd_identify)
 
     app = sub.add_parser("app", help="start the browser interface")

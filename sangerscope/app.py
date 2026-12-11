@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import sys
 from pathlib import Path
 
@@ -1016,98 +1017,244 @@ def show_variant(result: Result, variant) -> None:
 # ----------------------------------------------------------------------------- page
 
 
+IDENTIFY_COLOUR = {"species": "#0f766e", "genus": "#b45309"}
+
+
+def identification_details(sample, key: str) -> None:
+    """Result of one sample: warnings, conclusion, known look-alike group and the best matches."""
+    from sangerscope import idreport
+
+    result, query = sample.result, sample.query
+    for note in (query.notes if query else []):
+        st.warning(note, icon=":material/warning:")
+    if sample.error or result is None:
+        st.error(sample.error or "Not searched.")
+        return
+    colour = "#b45309" if query and query.possibly_mixed else IDENTIFY_COLOUR.get(result.level, "#8a1c1c")
+    source = result.database + (f" · {result.database_info}" if result.database_info else "")
+    st.markdown(
+        f'<div class="ss-variant" style="border-left-color:{colour}"><div class="sub">{html.escape(source)}</div>'
+        + (f'<div class="sub" style="color:#b45309;font-weight:600">Possibly a mixed sample: check the trace before '
+           f'reporting this result.</div>' if query and query.possibly_mixed else "")
+        + f'<div style="font-size:17px;font-weight:600;line-height:1.5;margin:4px 0">{html.escape(result.summary)}</div>'
+        + (f'<div class="sub">{html.escape(result.genus_summary)}</div>' if result.genus_summary else "")
+        + (f'<div class="sub">Searched: {html.escape(query.description)}</div>' if query else "")
+        + (f'<div class="sub"><a href="{result.url}" target="_blank">Open the full result at NCBI ↗</a></div>'
+           if result.url else "") + "</div>",
+        unsafe_allow_html=True,
+    )
+    if result.group:
+        st.info(f"**{result.group}** — {result.group_advice}", icon=":material/info:")
+    if result.database.startswith("Bacteria"):
+        st.caption("16S rRNA rule of thumb (CLSI MM18): ≥99% identity supports the species, ≥97% the genus. "
+                   "Closely related species can share the same 16S sequence; a single read rarely separates strains.")
+    if result.hits:
+        st.dataframe(pd.DataFrame([
+            {"Organism": h.species, "Identity": f"{h.identity:.1f}%", "Query cover": f"{h.coverage:.0f}%"}
+            | ({"E-value": f"{h.evalue:.1e}"} if result.url else {})
+            | {"Accession": h.url, "Description": h.title}
+            for h in result.hits[:15]
+        ]), width="stretch", hide_index=True, key=f"hits_{key}",
+            column_config={"Accession": st.column_config.LinkColumn("Accession", display_text=r"nuccore/(.*)$")})
+
+
+def reference_set_panel(database: str) -> None:
+    """Where the reference sequences of a search on this computer come from, with an update button."""
+    from sangerscope import identify, localsearch
+
+    collection = identify.DATABASES[database][1]
+    if not localsearch.is_downloaded(collection):
+        size = localsearch.SIZES[collection]
+        st.caption(f"The first search downloads NCBI's reference sequences once ({size}).")
+        return
+    left, right = st.columns([4, 1], vertical_alignment="center")
+    left.caption(f"Reference sequences: {localsearch.info_text(collection)}.")
+    if right.button("Update", key=f"update_{collection}", icon=":material/refresh:", width="stretch",
+                    help="Download the latest version of these reference sequences from NCBI."):
+        bar = st.progress(0.0, text="Downloading from NCBI…")
+        try:
+            localsearch.download(collection, lambda f: bar.progress(min(1.0, f), text=f"Downloading from NCBI… {f:.0%}"))
+        except identify.BlastError as ex:
+            st.error(str(ex))
+        bar.empty()
+        st.rerun()
+
+
 def identify_page() -> None:
-    """Which organism does a read come from? Searches NCBI's reference sequences with the trimmed read."""
-    from sangerscope import identify
+    """Which organism does a sample come from? One or many samples, forward and reverse reads combined."""
+    import io
+    import zipfile
+
+    from sangerscope import identify, idreport
 
     with st.container(border=True):
-        card_title(1, "Trace file", "One .ab1 file, for example a 16S rRNA, ITS or viral gene read.")
-        upload = st.file_uploader("Trace file", type=["ab1", "abi"], key="identify_file", label_visibility="collapsed")
-    if upload is None:
-        st.info("Add a trace file to identify the organism it comes from.")
+        card_title(1, "Trace files", "One or more .ab1 files, for example 16S rRNA, ITS, 28S or viral gene reads. "
+                                     "Forward and reverse reads of a sample (…_F / …_R) are combined.")
+        files = st.file_uploader("Trace files", type=["ab1", "abi"], accept_multiple_files=True, key="identify_files",
+                                 label_visibility="collapsed")
+    if not files:
+        st.info("Add the trace file(s) of one sample, or of many samples at once, to identify the organism.")
         footer()
         return
-    data = upload.getvalue()
+    by_name = {f.name: f.getvalue() for f in files}
+    pairs = pair_files(list(by_name))
+    single = len(pairs) == 1
+    trims: dict[str, tuple[int, int]] = {}
     with st.container(border=True):
-        card_title(2, "Check trimming and search", "Only good-quality bases should be searched.")
-        trim = trim_panel("Trace", "identify", data)
-        if trim is None:
-            footer()
-            return
-        sequence = identify.read_sequence(raw_trace(data), trim)
+        if single:
+            card_title(2, "Check trimming and search", "Only good-quality bases should be searched.")
+            pair = pairs[0]
+            for label, name in (("Forward", pair.forward), ("Reverse", pair.reverse)):
+                if name:
+                    trim = trim_panel(f"{label} trace ({name})", f"identify_{label}", by_name[name])
+                    if trim is None:
+                        footer()
+                        return
+                    trims[name] = trim
+        else:
+            card_title(2, "Check the pairing and search", "Forward and reverse files are matched by their names; "
+                                                           "the noisy ends are cut off automatically.")
+            st.dataframe(pd.DataFrame([{"Sample": p.sample, "Forward": p.forward or "—", "Reverse": p.reverse or "—",
+                                        "Note": p.note} for p in pairs]), width="stretch", hide_index=True)
         database = st.selectbox(
-            "Database", list(identify.DATABASES),
-            help="16S rRNA (type strains) is best for bacteria, ITS for fungi; both are searched on this computer "
-                 "in seconds. Viruses and 'Any organism' are searched at NCBI BLAST, which can take minutes to hours "
-                 "when NCBI is busy.",
+            "Database", list(identify.DATABASES), key="identify_database",
+            help="16S rRNA (type strains) is best for bacteria; ITS, or 28S D1/D2 for yeasts, for fungi; RefSeq viral "
+                 "genomes for viruses. These are searched on this computer. The two NCBI BLAST options search far more "
+                 "sequences at NCBI, which can take minutes to hours when NCBI is busy.",
         )
         local = identify.is_local(database)
         if local:
-            from sangerscope import localsearch
-
-            collection = identify.DATABASES[database][1]
-            first_time = "" if localsearch.is_downloaded(collection) else (
-                f" The first search downloads NCBI's reference sequences once (about {localsearch.SIZES[collection]}).")
-            st.caption(f"{len(sequence)} bases are searched on this computer against NCBI's curated reference "
-                       f"sequences; the sequence is not sent anywhere.{first_time}")
+            reference_set_panel(database)
+            st.caption("The search runs on this computer; the sequences are not sent anywhere.")
         else:
-            st.caption(
-                f"{len(sequence)} bases will be sent to NCBI BLAST (blast.ncbi.nlm.nih.gov). Unlike the rest of "
-                "SangerScope, this sends the sequence itself. A search takes minutes, or much longer when NCBI is busy."
-            )
-        buttons = st.columns(2)
-        buttons[0].download_button("Download the sequence (FASTA)", f">{Path(upload.name).stem}\n{sequence}\n",
-                                   f"{Path(upload.name).stem}.fasta", "text/plain", width="stretch")
-        buttons[1].link_button("Search on the NCBI BLAST website ↗", identify.web_search_url(sequence, database),
-                               width="stretch")
-        search_clicked = st.button("Search" if local else "Search NCBI BLAST", type="primary", width="stretch")
+            st.caption("The sequence is sent to NCBI BLAST (blast.ncbi.nlm.nih.gov). Unlike the rest of SangerScope, "
+                       "this sends the sequence itself. A search takes minutes, or much longer when NCBI is busy.")
 
-    signature = (digest(data), sequence, database)
+        def make_samples():
+            samples = []
+            for p in pairs:
+                sample = idreport.Sample(p.sample, [n for n in (p.forward, p.reverse) if n])
+                try:
+                    reads = []
+                    for label, name in (("Forward", p.forward), ("Reverse", p.reverse)):
+                        if name:
+                            raw = raw_trace(by_name[name])
+                            reads.append(identify.read_trace(raw, trims.get(name) or raw.suggested_trim(), label, name))
+                    sample.query = identify.build_query(reads)
+                except identify.BlastError as ex:
+                    sample.error = str(ex)
+                except Exception:
+                    sample.error = "The trace file could not be read. It must be an .ab1 file with base calls."
+                samples.append(sample)
+            return samples
+
+        prepared = make_samples()
+        if single and prepared[0].query:
+            query = prepared[0].query
+            st.caption(f"To be searched: {query.description}.")
+            buttons = st.columns(2)
+            buttons[0].download_button("Download the sequence (FASTA)", f">{prepared[0].name}\n{query.sequence}\n",
+                                       f"{prepared[0].name}.fasta", "text/plain", width="stretch")
+            buttons[1].link_button("Search on the NCBI BLAST website ↗", identify.web_search_url(query.sequence, database),
+                                   width="stretch")
+        elif not single:
+            fasta = "".join(f">{p.name}\n{p.query.sequence}\n" for p in prepared if p.query)
+            st.download_button("Download the sequences (FASTA)", fasta, "sequences.fasta", "text/plain")
+        label = ("Search" if local else "Search NCBI BLAST") if single else f"Identify {len(pairs)} samples"
+        search_clicked = st.button(label, type="primary", width="stretch")
+
+    signature = (tuple(sorted((n, digest(d)) for n, d in by_name.items())), tuple(sorted(trims.items())), database)
     if search_clicked:
         box = st.empty()
+        bar = st.empty()
 
         def progress(rid: str, waited: int, estimate: int) -> None:
             box.info(f"Searching NCBI BLAST (request {rid}): {waited // 60} min {waited % 60:02d} s so far, "
                      f"NCBI estimated {estimate} s. NCBI is checked once a minute.")
 
-        if local and not localsearch.is_downloaded(collection):
-            message = f"Downloading NCBI's reference sequences (about {localsearch.SIZES[collection]}, only once)…"
-        else:
-            message = "Searching…" if local else "Waiting for NCBI BLAST…"
-        try:
-            with st.spinner(message):
-                st.session_state["identification"] = (signature, identify.identify(sequence, database, progress))
-        except identify.BlastError as ex:
-            box.empty()
-            st.error(str(ex))
-            footer()
-            return
+        def download_progress(fraction: float) -> None:
+            bar.progress(min(1.0, fraction), text=f"Downloading NCBI's reference sequences (only once)… {fraction:.0%}")
+
+        samples = prepared
+        overall = st.progress(0.0) if not single else None
+        for number, sample in enumerate(samples):
+            if overall:
+                overall.progress(number / len(samples), text=f"Identifying {sample.name} ({number + 1} of {len(samples)})…")
+            if sample.error or not sample.query:
+                continue
+            try:
+                with st.spinner("Searching…" if local else "Waiting for NCBI BLAST…"):
+                    sample.result = identify.identify(sample.query.sequence, database, progress, download_progress)
+            except identify.BlastError as ex:
+                sample.error = str(ex)
+                if not local:  # NCBI is busy or unreachable: do not send the other samples
+                    for later in samples[number + 1:]:
+                        later.error = later.error or "Not searched: " + str(ex).split(":")[0] + "."
+                    break
+            bar.empty()
+        if overall:
+            overall.empty()
         box.empty()
+        st.session_state["identification"] = (signature, samples)
 
     stored = st.session_state.get("identification")
-    if stored and stored[0] == signature:
-        result = stored[1]
-        with st.container(border=True):
-            card_title(3, "Result")
-            colour = {"species": "#0f766e", "genus": "#b45309"}.get(result.level, "#8a1c1c")
+    if not (stored and stored[0] == signature):
+        footer()
+        return
+    samples = stored[1]
+    with st.container(border=True):
+        card_title(3, "Result" if single else "Results")
+        if single:
+            shown = samples[0]
+        else:
+            found = sum(1 for s in samples if s.result and s.result.level == "species"
+                        and not (s.query and s.query.possibly_mixed))
+            tiles = [(len(samples), "samples"), (found, "species-level matches"),
+                     (sum(1 for s in samples if s.query and s.query.notes), "with warnings"),
+                     (sum(1 for s in samples if s.error), "not identified")]
             st.markdown(
-                f'<div class="ss-variant" style="border-left-color:{colour}"><div class="sub">{result.database}</div>'
-                f'<div style="font-size:17px;font-weight:600;line-height:1.5;margin:4px 0">{result.summary}</div>'
-                + (f'<div class="sub"><a href="{result.url}" target="_blank">Open the full result at NCBI ↗</a></div>'
-                   if result.url else "") + "</div>",
+                '<div class="ss-tiles">' + "".join(f'<div class="ss-tile"><div class="n">{n}</div><div class="l">{l}</div></div>'
+                                                   for n, l in tiles) + "</div>",
                 unsafe_allow_html=True,
             )
-            if result.database.startswith("Bacteria"):
-                st.caption("16S rRNA rule of thumb (CLSI MM18): ≥99% identity supports the species, ≥97% the genus. "
-                           "Closely related species can share the same 16S sequence; a single read rarely separates strains.")
-            if result.hits:
-                st.dataframe(pd.DataFrame([
-                    {"Organism": h.species, "Identity": f"{h.identity:.1f}%", "Query cover": f"{h.coverage:.0f}%"}
-                    | ({"E-value": f"{h.evalue:.1e}"} if result.url else {})
-                    | {"Accession": h.url, "Description": h.title}
-                    for h in result.hits[:15]
-                ]), width="stretch", hide_index=True,
-                    column_config={"Accession": st.column_config.LinkColumn("Accession", display_text=r"nuccore/(.*)$")})
+            table = pd.DataFrame([{
+                "Sample": r["sample"], "Result": r["result"], "Best match": r["best_match"],
+                "Identity": f"{r['identity']}%" if r["identity"] else "", "Query cover": f"{r['query_cover']}%" if r["query_cover"] else "",
+                "Warnings": "⚠️" if r["warnings"] else "", "Known group": r["group"],
+                "Cannot be told apart from": r["cannot_be_told_apart"],
+            } for r in idreport.rows(samples)])
+            st.caption("Click a row to see that sample's matches below.")
+            picked = st.dataframe(table, width="stretch", hide_index=True, on_select="rerun", selection_mode="single-row",
+                                  key=f"idtable_{abs(hash(signature)) % 10**8}")
+            rows_selected = picked.selection.rows if picked and picked.selection else []
+            shown = samples[rows_selected[0]] if rows_selected else samples[0]
+            st.markdown(f"**Sample {html.escape(shown.name)}**")
+        identification_details(shown, "single" if single else shown.name)
+
+        st.divider()
+        if single:
+            c1, c2 = st.columns(2)
+            sample_id = c1.text_input("Sample ID (printed on the report)", key="identify_sample_id", placeholder=shown.name)
+            analyst = c2.text_input("Analyst (printed on the report)", key="identify_analyst")
+        else:
+            sample_id = ""
+            analyst = st.text_input("Analyst (printed on the reports)", key="identify_analyst")
+        if single:
+            if sample_id:
+                shown.name = sample_id
+            st.download_button("Download the report (PDF)", idreport.to_pdf(shown, analyst),
+                               f"{shown.name}_identification.pdf", "application/pdf", type="primary",
+                               icon=":material/picture_as_pdf:")
+        else:
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+                for sample in samples:
+                    z.writestr(f"{sample.name}_identification.pdf", idreport.to_pdf(sample, analyst))
+            d1, d2 = st.columns(2)
+            d1.download_button("Download the table (TSV)", idreport.to_tsv(samples), "identifications.tsv",
+                               "text/tab-separated-values", width="stretch", icon=":material/table:")
+            d2.download_button("Download all reports (ZIP of PDFs)", archive.getvalue(), "identification_reports.zip",
+                               "application/zip", width="stretch", icon=":material/folder_zip:")
     footer()
 
 

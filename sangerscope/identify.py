@@ -38,6 +38,8 @@ LOCAL = "local"
 DATABASES = {
     "Bacteria and archaea: 16S rRNA, type strains": (LOCAL, "16s"),
     "Fungi: ITS region (RefSeq)": (LOCAL, "its"),
+    "Fungi and yeasts: 28S rRNA, D1/D2 region (RefSeq)": (LOCAL, "lsu"),
+    "Viruses: RefSeq viral genomes": (LOCAL, "viral"),
     "Viruses: all virus sequences in GenBank (NCBI BLAST)": ("core_nt", "txid10239[Organism:exp]"),
     "Any organism: core nucleotide database (NCBI BLAST)": ("core_nt", ""),
 }
@@ -51,7 +53,8 @@ def web_search_url(sequence: str, database_name: str) -> str:
     """The NCBI BLAST web page with the sequence and database filled in, for searching in the browser."""
     database, entrez = DATABASES[database_name]
     if database == LOCAL:
-        database = {"16s": "rRNA_typestrains/16S_ribosomal_RNA", "its": "ITS_RefSeq_Fungi"}[entrez]
+        database = {"16s": "rRNA_typestrains/16S_ribosomal_RNA", "its": "ITS_RefSeq_Fungi",
+                    "lsu": "28S_fungal_sequences", "viral": "ref_viruses_rep_genomes"}[entrez]
         entrez = ""
     params = {"PROGRAM": "blastn", "PAGE_TYPE": "BlastSearch", "MEGABLAST": "on", "DATABASE": database,
               "QUERY": sequence}
@@ -90,6 +93,10 @@ class Identification:
     summary: str = ""
     level: str = ""  # "species", "genus", "low", "none"
     close: list[str] = field(default_factory=list)
+    genus_summary: str = ""   # e.g. "All the best matches are in the genus Escherichia."
+    group: str = ""           # a known group of species that the gene sequenced cannot separate
+    group_advice: str = ""
+    database_info: str = ""   # source and download date of the reference sequences (local searches)
 
     @property
     def url(self) -> str:
@@ -114,6 +121,265 @@ def read_sequence(trace, trim: tuple[int, int]) -> str:
     if first == 0:
         first, last = 1, trace.sequence_length
     return re.sub(r"[^ACGTRYKMSWBDHVN]", "N", trace.sequence[first - 1 : last].upper())
+
+
+# ----------------------------------------------------------------------------- reads and the sequence searched
+
+MIXED_CHECK, MIXED_POOR = 0.05, 0.15  # fraction of bases with a second peak of at least a third of the first
+SECOND_PEAK = 0.33
+MIN_OVERLAP = 30
+
+
+@dataclass
+class Read:
+    """The kept part of one trace."""
+    label: str              # "Forward" / "Reverse"
+    file: str
+    sequence: str
+    quality: list[int]
+    mixed: float            # fraction of bases with a clear second peak
+    mean_quality: float | None
+
+
+def read_trace(trace, trim: tuple[int, int], label: str = "Forward", file: str = "") -> Read:
+    """Base calls, base qualities and the double-peak fraction between the trim positions."""
+    first, last = trace.kept_bases(*trim)
+    if first == 0:
+        first, last = 1, trace.sequence_length
+    sequence = re.sub(r"[^ACGTRYKMSWBDHVN]", "N", trace.sequence[first - 1 : last].upper())
+    quality = list(trace.q_calls[first - 1 : last]) if trace.q_calls else [0] * len(sequence)
+    quality += [0] * (len(sequence) - len(quality))
+    doubles = 0
+    for index in range(first - 1, last):
+        try:
+            peaks = trace.two_peaks(index, SECOND_PEAK)
+        except IndexError:
+            continue
+        doubles += peaks.second_peak_exists or trace.sequence[index] not in "ACGT"
+    mixed = doubles / max(1, last - first + 1)
+    mean = sum(quality) / len(quality) if any(quality) else None
+    return Read(label, file, sequence, quality, mixed, mean)
+
+
+@dataclass
+class Query:
+    """What is searched, and what the reader should know about it."""
+    sequence: str
+    description: str        # "forward and reverse reads combined: 1,312 bases (overlap 286 bases)"
+    reads: list[Read]
+    notes: list[str] = field(default_factory=list)
+    overlap: int = 0
+    disagreements: int = 0
+
+    @property
+    def possibly_mixed(self) -> bool:
+        """Many double peaks in a read: the sample may contain more than one organism."""
+        return any(r.mixed >= MIXED_POOR for r in self.reads)
+
+
+_COMPLEMENT = str.maketrans("ACGTRYKMSWBDHVN", "TGCAYRMKSWVHDBN")
+
+
+def _columns(alignment, a: str, b: str):
+    """(index in a or None, index in b or None) for every column of a pairwise alignment."""
+    i = j = 0
+    for (a0, a1), (b0, b1) in zip(*alignment.aligned):
+        for x in range(i, a0):
+            yield x, None
+        for y in range(j, b0):
+            yield None, y
+        for x, y in zip(range(a0, a1), range(b0, b1)):
+            yield x, y
+        i, j = a1, b1
+    for x in range(i, len(a)):
+        yield x, None
+    for y in range(j, len(b)):
+        yield None, y
+
+
+def assemble(forward: Read, reverse: Read) -> tuple[str, int, int] | None:
+    """Join a forward read and a reverse read into one sequence: (sequence, overlap, disagreements).
+
+    The reverse read is turned around, the two are aligned with free end gaps, and where they disagree in the
+    overlap the base with the higher quality value is kept (N when both are equally good). None when the reads do
+    not overlap convincingly."""
+    from Bio.Align import PairwiseAligner
+
+    rev = reverse.sequence.translate(_COMPLEMENT)[::-1]
+    rev_q = reverse.quality[::-1]
+    aligner = PairwiseAligner()
+    aligner.mode = "global"
+    aligner.match_score, aligner.mismatch_score = 2, -3
+    aligner.open_gap_score, aligner.extend_gap_score = -5, -2
+    if hasattr(type(aligner), "end_insertion_score"):  # Biopython 1.86 and later
+        aligner.end_insertion_score = aligner.end_deletion_score = 0
+    else:
+        aligner.target_end_gap_score = aligner.query_end_gap_score = 0
+    alignment = aligner.align(forward.sequence, rev)[0]
+    columns = list(_columns(alignment, forward.sequence, rev))
+    paired = [k for k, (x, y) in enumerate(columns) if x is not None and y is not None]
+    if len(paired) < MIN_OVERLAP:
+        return None
+    first, last = paired[0], paired[-1]
+    same = sum(forward.sequence[columns[k][0]] == rev[columns[k][1]] for k in paired)
+    if same / len(paired) < 0.9:
+        return None
+    out, disagreements = [], 0
+    for k, (x, y) in enumerate(columns):
+        inside = first <= k <= last
+        if x is not None and y is not None:
+            a, b = forward.sequence[x], rev[y]
+            if a == b:
+                out.append(a)
+                continue
+            disagreements += 1
+            qa, qb = forward.quality[x], rev_q[y]
+            out.append(a if qa > qb else b if qb > qa else "N")
+        elif x is not None:
+            if inside:
+                disagreements += 1
+                if forward.quality[x] < 20:
+                    continue
+            out.append(forward.sequence[x])
+        else:
+            if inside:
+                disagreements += 1
+                if rev_q[y] < 20:
+                    continue
+            out.append(rev[y])
+    return "".join(out), last - first + 1, disagreements
+
+
+def build_query(reads: list[Read]) -> Query:
+    """The sequence to search: forward and reverse reads joined when both are given, plus warnings."""
+    reads = [r for r in reads if r.sequence]
+    if not reads:
+        raise BlastError("No bases are left after trimming.")
+    notes = []
+    for read in reads:
+        name = f"{read.label} read" + (f" ({read.file})" if read.file else "")
+        if read.mixed >= MIXED_POOR:
+            notes.append(f"{name}: {read.mixed:.0%} of the bases show a clear second peak. The sample may contain "
+                         "more than one organism (mixed culture or contamination), or the read is noisy. Check the "
+                         "trace; if needed, re-streak for a pure culture and sequence again.")
+        elif read.mixed >= MIXED_CHECK:
+            notes.append(f"{name}: {read.mixed:.0%} of the bases show a second peak. A few double peaks are normal "
+                         "(sequence differences between the gene copies of one organism), many suggest a mixed sample.")
+        if read.mean_quality is not None and read.mean_quality < 20:
+            notes.append(f"{name}: the average base quality is low (Q{read.mean_quality:.0f}); identity values will "
+                         "be lower than the true match.")
+    if len(reads) == 2:
+        joined = assemble(reads[0], reads[1])
+        if joined:
+            sequence, overlap, disagreements = joined
+            description = (f"forward and reverse reads combined: {len(sequence):,} bases "
+                           f"(overlap {overlap:,} bases, {disagreements} disagreement{'s' if disagreements != 1 else ''}"
+                           " resolved by base quality)")
+            return Query(sequence, description, reads, notes, overlap, disagreements)
+        longer = max(reads, key=lambda r: len(r.sequence))
+        notes.append("The forward and reverse reads do not overlap, so they cannot be combined; the longer read "
+                     f"({longer.label.lower()}) is searched alone.")
+        reads_used = [longer]
+    else:
+        reads_used = reads
+    read = reads_used[0]
+    sequence = read.sequence
+    return Query(sequence, f"{read.label.lower()} read: {len(sequence):,} bases", reads, notes)
+
+
+# ----------------------------------------------------------------------------- species that one gene cannot separate
+
+#: (group, species or genera in it, what to do). Names are matched at the start of the organism name.
+LOOKALIKE_GROUPS = [
+    ("Escherichia coli / Shigella", ["Escherichia coli", "Escherichia fergusonii", "Escherichia marmotae", "Shigella"],
+     "16S rRNA does not separate E. coli from Shigella. Use biochemical tests (lactose, lysine decarboxylase, "
+     "motility), MALDI-TOF with a Shigella-capable library, or serotyping / ipaH PCR."),
+    ("Bacillus cereus group", ["Bacillus cereus", "Bacillus anthracis", "Bacillus thuringiensis", "Bacillus mycoides",
+                               "Bacillus pseudomycoides", "Bacillus weihenstephanensis", "Bacillus cytotoxicus",
+                               "Bacillus wiedmannii", "Bacillus toyonensis", "Bacillus paranthracis",
+                               "Bacillus pacificus", "Bacillus tropicus", "Bacillus albus", "Bacillus mobilis",
+                               "Bacillus luti", "Bacillus proteolyticus", "Bacillus nitratireducens"],
+     "Members of the B. cereus group share nearly identical 16S sequences. Use gyrB or panC sequencing, or MALDI-TOF. "
+     "If B. anthracis is possible (non-motile, non-haemolytic), send the isolate to a reference laboratory."),
+    ("Bacillus subtilis group", ["Bacillus subtilis", "Bacillus amyloliquefaciens", "Bacillus velezensis",
+                                 "Bacillus siamensis", "Bacillus licheniformis", "Bacillus paralicheniformis",
+                                 "Bacillus atrophaeus", "Bacillus vallismortis", "Bacillus mojavensis",
+                                 "Bacillus tequilensis", "Bacillus inaquosorum", "Bacillus spizizenii"],
+     "16S rRNA rarely separates the B. subtilis group; gyrB or rpoB sequencing does."),
+    ("Streptococcus mitis group", ["Streptococcus mitis", "Streptococcus oralis", "Streptococcus pneumoniae",
+                                   "Streptococcus pseudopneumoniae", "Streptococcus infantis", "Streptococcus peroris",
+                                   "Streptococcus australis", "Streptococcus sinensis", "Streptococcus cristatus",
+                                   "Streptococcus tigurinus", "Streptococcus dentisani", "Streptococcus parasanguinis"],
+     "S. pneumoniae cannot be told from S. mitis / S. oralis by 16S. Use optochin and bile solubility, lytA PCR, "
+     "or MALDI-TOF with a recent library."),
+    ("Burkholderia cepacia complex", ["Burkholderia cepacia", "Burkholderia cenocepacia", "Burkholderia multivorans",
+                                      "Burkholderia vietnamiensis", "Burkholderia ambifaria", "Burkholderia dolosa",
+                                      "Burkholderia contaminans", "Burkholderia stabilis", "Burkholderia anthina",
+                                      "Burkholderia pyrrocinia", "Burkholderia lata", "Burkholderia arboris",
+                                      "Burkholderia metallica", "Burkholderia seminalis", "Burkholderia ubonensis",
+                                      "Burkholderia latens", "Burkholderia diffusa", "Burkholderia puraquae"],
+     "Species of the B. cepacia complex are not separated by 16S; recA sequencing or MLST is used."),
+    ("Burkholderia pseudomallei group", ["Burkholderia pseudomallei", "Burkholderia mallei",
+                                         "Burkholderia thailandensis", "Burkholderia humptydooensis"],
+     "B. pseudomallei and B. mallei are hazardous pathogens: do not rely on 16S alone; send the isolate to a "
+     "reference laboratory."),
+    ("Enterobacter cloacae complex", ["Enterobacter cloacae", "Enterobacter hormaechei", "Enterobacter asburiae",
+                                      "Enterobacter kobei", "Enterobacter ludwigii", "Enterobacter roggenkampii",
+                                      "Enterobacter mori", "Enterobacter bugandensis", "Enterobacter chengduensis",
+                                      "Enterobacter quasihormaechei", "Enterobacter sichuanensis"],
+     "Members of the E. cloacae complex are not separated by 16S; hsp60 sequencing or MALDI-TOF is used."),
+    ("Klebsiella pneumoniae complex", ["Klebsiella pneumoniae", "Klebsiella quasipneumoniae", "Klebsiella variicola",
+                                       "Klebsiella africana", "Klebsiella quasivariicola"],
+     "The K. pneumoniae complex is not separated by 16S; rpoB sequencing or MALDI-TOF is used."),
+    ("Acinetobacter baumannii-calcoaceticus complex", ["Acinetobacter baumannii", "Acinetobacter calcoaceticus",
+                                                       "Acinetobacter pittii", "Acinetobacter nosocomialis",
+                                                       "Acinetobacter seifertii", "Acinetobacter dijkshoorniae",
+                                                       "Acinetobacter lactucae"],
+     "Species of the A. baumannii-calcoaceticus complex are not separated by 16S; rpoB sequencing or MALDI-TOF is used."),
+    ("Mycobacterium tuberculosis complex", ["Mycobacterium tuberculosis", "Mycobacterium bovis", "Mycobacterium africanum",
+                                            "Mycobacterium microti", "Mycobacterium canettii", "Mycobacterium caprae",
+                                            "Mycobacterium pinnipedii", "Mycobacterium orygis", "Mycobacterium mungi"],
+     "16S identifies the M. tuberculosis complex, not the species within it. Handle the isolate under biosafety level 3 "
+     "and confirm with an approved molecular test."),
+    ("Mycobacterium abscessus / chelonae group", ["Mycobacteroides abscessus", "Mycobacterium abscessus",
+                                                   "Mycobacteroides chelonae", "Mycobacterium chelonae",
+                                                   "Mycobacteroides immunogenum", "Mycobacterium immunogenum",
+                                                   "Mycobacteroides saopaulense", "Mycobacterium saopaulense"],
+     "16S does not separate M. abscessus from M. chelonae; rpoB or hsp65 sequencing is used."),
+    ("Brucella", ["Brucella", "Ochrobactrum"],
+     "Brucella species share almost identical 16S sequences, and Brucella is a laboratory hazard: handle the isolate "
+     "under biosafety level 3 and send it to a reference laboratory."),
+    ("Yersinia pestis / pseudotuberculosis", ["Yersinia pestis", "Yersinia pseudotuberculosis",
+                                              "Yersinia similis", "Yersinia wautersii"],
+     "16S does not separate Y. pestis from Y. pseudotuberculosis. If Y. pestis is possible, send the isolate to a "
+     "reference laboratory."),
+    ("Aspergillus section Fumigati", ["Aspergillus fumigatus", "Aspergillus lentulus", "Aspergillus fischeri",
+                                      "Aspergillus udagawae", "Aspergillus thermomutatus", "Aspergillus felis",
+                                      "Neosartorya"],
+     "ITS does not separate species of Aspergillus section Fumigati, which differ in antifungal susceptibility; "
+     "beta-tubulin or calmodulin sequencing is used."),
+    ("Aspergillus section Nigri", ["Aspergillus niger", "Aspergillus foetidus", "Aspergillus tubingensis",
+                                   "Aspergillus welwitschiae", "Aspergillus awamori", "Aspergillus brasiliensis",
+                                   "Aspergillus vadensis", "Aspergillus luchuensis", "Aspergillus neoniger",
+                                   "Aspergillus costaricaensis", "Aspergillus piperis", "Aspergillus eucalypticola"],
+     "ITS does not separate the black aspergilli (section Nigri); calmodulin or beta-tubulin sequencing is used."),
+    ("Candida parapsilosis complex", ["Candida parapsilosis", "Candida orthopsilosis", "Candida metapsilosis"],
+     "If the ITS matches are this close, confirm the species with MALDI-TOF or a species-specific PCR."),
+    ("Fusarium species complexes", ["Fusarium", "Neocosmospora"],
+     "ITS rarely identifies Fusarium to species; TEF1 (translation elongation factor 1-alpha) sequencing is used."),
+]
+
+
+def _in_group(species: str, members: list[str]) -> bool:
+    return any(species == m or species.startswith(m + " ") for m in members) or \
+        any(" " not in m and species.split(" ")[0] == m for m in members)
+
+
+def _genus(species: str) -> str:
+    words = species.split()
+    if not words:
+        return ""
+    return words[1] if words[0] in ("Candidatus", "uncultured", "unclassified") and len(words) > 1 else words[0]
 
 
 def submit(sequence: str, database_name: str) -> tuple[str, int]:
@@ -209,6 +475,18 @@ def interpret(result: Identification) -> None:
                 and h.species not in near:
             near.append(h.species)
     result.close = near[:6]
+    if near:
+        genera = list(dict.fromkeys(_genus(n) for n in [top.species] + near))
+        if len(genera) == 1:
+            result.genus_summary = f"All the best matches are in the genus {genera[0]}."
+        else:
+            result.genus_summary = ("The best matches belong to the genera " + ", ".join(genera[:-1])
+                                    + f" and {genera[-1]}.")
+    if top.identity >= 97:
+        for name, members, advice in LOOKALIKE_GROUPS:
+            if _in_group(top.species, members):
+                result.group, result.group_advice = name, advice
+                break
     is_16s = result.database.startswith("Bacteria")
     if is_16s:
         if top.identity >= 99:
@@ -233,12 +511,15 @@ def interpret(result: Identification) -> None:
                           "database, the read may be of poor quality, or the sample may be mixed.")
 
 
-def identify(sequence: str, database_name: str, progress=None) -> Identification:
-    """Search on this computer, or submit to NCBI BLAST, wait (following NCBI's polling rules) and return the result."""
+def identify(sequence: str, database_name: str, progress=None, download_progress=None) -> Identification:
+    """Search on this computer, or submit to NCBI BLAST, wait (following NCBI's polling rules) and return the result.
+
+    `progress(rid, waited, estimate)` reports an NCBI search, `download_progress(fraction)` the first download of
+    reference sequences for a search on this computer."""
     if is_local(database_name):
         from .localsearch import search
 
-        return search(sequence, DATABASES[database_name][1], database_name)
+        return search(sequence, DATABASES[database_name][1], database_name, download_progress)
     rid, estimate = submit(sequence, database_name)
     started = time.time()
     if estimate > MAX_ESTIMATE:
