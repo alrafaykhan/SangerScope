@@ -60,6 +60,17 @@ def test_known_deletion_is_found(synthetic):
     assert cov.check_known(result, [name])[0].status == cov.PRESENT_HOM
 
 
+def test_known_deletion_in_a_repeat_is_found_under_any_of_its_names(synthetic):
+    seq = synthetic.sequence
+    pos = next(i for i in range(EXON1 + 100, EXON1 + 200) if seq[i] == seq[i + 1] == seq[i + 2])
+    result = _analyse(synthetic, [Edit(pos, pos + 1, "")])
+    variant = result.variants[0]
+    names = [n.strip() for n in variant.equivalent_expressions.replace(",", ";").split(";") if n.strip()]
+    assert names, "a deletion in a run of identical bases has other names"
+    for name in [variant.hgvs] + names:
+        assert cov.check_known(result, [name])[0].status == cov.PRESENT_HOM, name
+
+
 def test_variant_names_are_normalised():
     assert cov.parse_list("NM_000546.5(TP53):c.743G>A, 744G>A;\nc.357_368del") == ["c.743G>A", "c.744G>A", "c.357_368del"]
 

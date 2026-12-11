@@ -199,7 +199,7 @@ def check_known(result, variants: list[str]) -> list[KnownCall]:
     detected = {}
     for v in result.variants:
         detected[v.hgvs] = v
-        for expression in (v.equivalent_expressions or "").split(","):
+        for expression in re.split(r"[;,]", v.equivalent_expressions or ""):
             if expression.strip():
                 detected.setdefault(expression.strip(), v)
     calls = []
