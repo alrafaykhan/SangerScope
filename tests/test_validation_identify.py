@@ -77,6 +77,8 @@ _report: list[str] = []
 
 
 def _reference(collection: str, organism: str) -> str:
+    if not localsearch.is_downloaded(collection):
+        localsearch.download(collection)
     db = localsearch.load(collection)
     matches = [i for i, t in enumerate(db.names) if t.startswith(organism if organism.endswith(",") else organism + " ")
                or t.startswith(organism.rstrip(",") + ",")]
