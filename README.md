@@ -22,6 +22,23 @@ irm https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/packaging/w
 
 It downloads the same program from the latest release, installs it for your user account and creates the same shortcuts. No administrator rights are needed. To remove it, delete the folder `%LOCALAPPDATA%\Programs\SangerScope` and the shortcuts.
 
+**macOS and Linux:** open a terminal, paste this line and press Enter:
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/packaging/unix/install.sh | sh
+```
+
+It installs SangerScope for your user account (no administrator rights needed), using Python 3.11 or newer if it is there and otherwise a private copy of Python. On a Mac, start SangerScope from your Applications folder (~/Applications); on Linux from the application menu or with `sangerscope-app`. A terminal window opens; keep it open while you work and close it to stop. Run the same line again to update. To remove it, delete `~/Library/Application Support/SangerScope` and `~/Applications/SangerScope.app` (Mac), or `~/.local/share/sangerscope`, `~/.local/bin/sangerscope-app` and `~/.local/share/applications/sangerscope.desktop` (Linux).
+
+**On a laboratory server (Docker):** the repository contains a `Dockerfile`:
+
+```bash
+docker build -t sangerscope .
+docker run -d -p 8501:8501 -v sangerscope-data:/data --name sangerscope sangerscope
+```
+
+Everyone on the network then opens `http://SERVER:8501` in a browser. The history, the lab settings and the downloaded reference sets are kept in the `sangerscope-data` volume. SangerScope has no user accounts: put the server behind your institution's login (for example a reverse proxy with authentication). Without Docker, `sangerscope app --address 0.0.0.0 --no-browser` does the same.
+
 **Any system, from the source code:** you need [Python](https://www.python.org) 3.11 or higher.
 
 ```bash
@@ -59,9 +76,15 @@ In cases with heterozygous indel variants, adjust the "Bases to use" slider in o
 &nbsp;&nbsp;- A **homozygous** call needs a peak of its own centred on the base, of normal width and roughly symmetric, of a height similar to the peaks around it, clearly above the background, and without a hidden peak of the reference base (15% of the main peak or more suggests a low-level second allele or contamination).<br>
 &nbsp;&nbsp;A peak that fails these checks is rated "not typical" and its signal quality is set to Poor, with the reason shown. The variant stays in the list, so that a real but unusual call is not lost; the decision remains with the reviewer, ideally with confirmation on the other strand.<br>
 9. For human genes, every variant gets its **exon or intron number** (from the transcript's NCBI record, so untranslated exons are counted), an **automated ACMG classification** with its criteria and points (for example "Pathogenic (25)"), and its **ClinVar** classification. The ACMG classification comes from [GeneBe](https://genebe.net), which applies the ACMG/AMP criteria with population, prediction, ClinVar and gene-specific data; GeneBe states that it is intended only for research purposes. When GeneBe has no answer, SangerScope shows its own partial scoring instead (PVS1, PM4, PP3/BP4 from REVEL, PM2/BS1/BA1 from gnomAD), marked as such. An automated classification is a starting point for a qualified reviewer, **not a final classification**: segregation, de novo status, phenotype and laboratory evidence must still be added. The lookups need an internet connection and take several seconds per sample; only the genome positions of the variants and the transcript name are sent (to NCBI, GeneBe, gnomAD and MyVariant.info).<br>
-10. The "Download" tab gives a printable report (PDF) with your sample ID and name, and the variant table (TSV, JSON).
+10. **Known variants.** In the "Known variants" tab, enter variants in c. notation (one per line, for example the familial variant `c.743G>A`, or `c.357_368del`). For each, SangerScope reads the genotype at exactly that position and reports it as **heterozygous**, **homozygous**, **not present** (only the reference base, read with good quality), **not covered**, or **check the traces** (the two traces disagree, the base quality is low, or the reference base differs from the one in the name). This is how familial variants are tested and NGS results confirmed: a "not present" result is stated explicitly, not only by the absence of a variant call. Insertions and deletions are looked up among the variants detected. The results are printed in the report.<br>
+11. **Coverage.** The "Coverage" tab, and the report, state what was analysed: the c. ranges read with good quality (Q20 or higher in at least one trace), the part read on both strands, the coding bases analysed (for each coding exon and for the whole transcript), and whether a variant was detected there — for example "Analysed with good quality: c.673-62 to c.782+162 (334 bases). Coding bases analysed: 110 of 1,182 in the transcript (9%). No variant was detected in the analysed region." Coding parts that are not analysed need another read or primer pair.<br>
+12. **Primer design.** Under the reference, "Design PCR / sequencing primers" designs primer pairs with [Primer3](https://primer3.org) for any coding exon or c. range: Tm 57–63 °C, products of 350–900 bases, primers at least 60 bases (adjustable) from the target so that the unreadable start of a read does not fall on it; long targets are split into overlapping amplicons. The built-in references keep only 300 intron bases on each side of an exon, so primers and products are kept within the real sequence; references downloaded from NCBI are complete. Common SNPs in the primer sites are not checked: check the primers (for example with SNPCheck or UCSC In-Silico PCR) before ordering.<br>
+13. **Drug-resistance mutations.** For genes of bacteria downloaded from NCBI (or a FASTA file whose header names the organism), the variants are checked against a short, conservative catalogue of well-established resistance mutations: for *Mycobacterium tuberculosis* from the WHO catalogue of mutations (2nd edition, 2023) — *rpoB* (rifampicin; the RRDR codons 426–452, I491F, V170F), *katG* S315 and loss of function (isoniazid), the *fabG1-inhA* promoter and *inhA* S94A (isoniazid, ethionamide), *embB* M306/G406/Q497 (ethambutol), *pncA* (pyrazinamide), *gyrA* A90/S91/D94/G88 and *gyrB* E501 (fluoroquinolones), *rpsL* K43/K88 (streptomycin), *ethA*, *atpE* A63P and *Rv0678* (bedaquiline), *rplC* C154R (linezolid) — and the quinolone-resistance regions of *gyrA* / *parC* (*grlA*) in Enterobacterales, *Pseudomonas aeruginosa*, *Staphylococcus aureus*, *Neisseria gonorrhoeae* and *Helicobacter pylori*, as well as *rpoB* H481 in *S. aureus*. A mutation is reported only when the organism matches and the reference amino acid at that codon is the expected one. Absence of a listed mutation does not prove susceptibility; phenotypic testing remains the reference.<br>
+14. The "Download" tab gives a printable report (PDF) with your sample ID and name, the analysed region, the known variants checked, resistance mutations and the variants, and the variant table (TSV, JSON).
 
 **Many samples (batch):** choose "Many samples (batch)" at the top, pick one reference and add the trace files of all samples at once. Forward and reverse files are paired by their names (`sample_F.ab1` / `sample_R.ab1`, also `Fwd` / `Rev`, `Forward` / `Reverse`; a plate well after the direction is ignored). Check the pairing table and run. The "All variants" table lists the variants of every sample; click a row to see that variant's peaks in its sample's traces. Download one table with all variants and a zip with one PDF report per sample. In batch mode the suggested trimming is applied without review, so heterozygous indels whose double peaks are trimmed away are not detected; samples marked "trimming needs review" should be opened as one sample.
+
+In batch mode, the known variants entered are genotyped in every sample (one column per variant, and a "Known variants" tab), each sample shows the region analysed and the coding bases covered, and resistance mutations get their own column. **Several amplicons per patient:** when the samples of one patient are named alike (`P01_ex2_F.ab1`, `P01_ex3_F.ab1`, …), tick "Several amplicons per patient" to see, per patient, all variants and how much of the coding sequence the amplicons cover together, with the exons still missing. **Plate:** when the file names contain the well (`…_A01.ab1`), the "Plate" tab shows the 96- or 384-well plate coloured by trace quality, so that failed wells stand out.
 
 <img src="fig/fig_batch.png">
 
@@ -72,12 +95,19 @@ The result gives the best matches with their percent identity and how much of th
 &nbsp;&nbsp;- **Species that cannot be told apart.** Closely related species can share the same sequence of the gene sequenced. SangerScope lists the species that match nearly as well and says whether they all belong to one genus. For well-known groups that one gene cannot separate (for example *E. coli* / *Shigella*, the *Bacillus cereus* group, the *Streptococcus mitis* group with *S. pneumoniae*, the *Burkholderia cepacia* complex, the *Enterobacter cloacae* and *Klebsiella pneumoniae* complexes, the *Mycobacterium tuberculosis* complex, *Brucella*, *Aspergillus* sections *Fumigati* and *Nigri*) it names the group and the usual way to confirm the species, and points out where a reference laboratory is needed.<br>
 &nbsp;&nbsp;- **Mixed samples.** Many double peaks along a read suggest more than one organism (a mixed culture or contamination). SangerScope counts them and marks such a sample "Check: possibly mixed sample", with a warning; a few double peaks are normal (differences between the gene copies of one organism). Low average base quality is reported too.<br>
 &nbsp;&nbsp;- **Reports.** A printable PDF per sample (sample ID, analyst, files, read quality, the sequence searched, the database and its download date, the matches and the conclusion); for many samples a table of all samples (TSV) and a zip with one PDF per sample.<br>
+&nbsp;&nbsp;- **Distance tree.** "Show a distance tree of the best matches" draws a neighbour-joining tree of the sample and the best-matching reference of each species (from pairwise differences in the region read), with the difference of the sample from each candidate. It is a quick picture from one gene, not a phylogenetic analysis.<br>
 From the command line: `sangerscope identify S1_F.ab1 S1_R.ab1 S2_F.ab1 --database 16s --table results.tsv --report reports` (databases: `16s`, `its`, `28s`, `virus`; `virus-ncbi` and `all` search NCBI BLAST).<br>
 **Validation:** `tests/test_validation_identify.py` checks 36 organisms (18 bacteria, 8 fungi by ITS, 4 by 28S and 6 viruses, among them *S. aureus*, *P. aeruginosa*, *M. tuberculosis*, *C. albicans*, *Candidozyma auris*, SARS-CoV-2 and HIV-1) and a mixed sample against NCBI's real reference sets, with simulated forward and reverse traces that contain sequencing errors. It runs on every change on GitHub; set `SANGERSCOPE_VALIDATE=1` to run it yourself.
 
 <img src="fig/fig_identify.png">
 
 <img src="fig/fig_identify_batch.png">
+
+**CRISPR editing:** choose "CRISPR editing" at the top, add the trace of the unedited control, the trace(s) of the edited sample(s) (same PCR product and primer) and the guide sequence (protospacer, 5'→3', without the PAM). SangerScope finds the guide in the control read (either strand), places the cut site 3 bases before the PAM (SpCas9; adjustable), aligns the edited trace to the control before the cut and decomposes its peaks after the cut into shifted copies of the control (insertions and deletions of up to 10 bases, adjustable), by non-negative least squares — the TIDE method (Brinkman et al., Nucleic Acids Research 2014). The result gives the **editing efficiency**, the share of each indel size, the most likely inserted base of a +1 insertion, the fit quality (R²; below 0.9 the result is marked unreliable) and the aberrant signal along the read; one PDF report per edited sample and a table for all. From the command line: `sangerscope crispr control.ab1 edited1.ab1 edited2.ab1 --guide GAGTCCGAGCAGAAGAAGAA --report reports`.
+
+**History:** every report or table downloaded is also kept on the computer, with the date and time, the computer account, the analyst and a summary ("History" at the top). Entries can be searched by sample, reference, analyst, result or date, opened, and their files downloaded again; deleting one is a deliberate action. The history is kept in the `.sangerscope/history` folder of your user folder and can be switched off in the lab settings.
+
+**Lab settings:** the laboratory name, address and logo, the report title, a note under the title (for example the accreditation number), a note at the end and sign-off lines ("Analysed by", "Reviewed and approved by", each with name, signature and date) are printed on every PDF report. They are kept in `.sangerscope/lab_settings.json` and `lab_logo.png`; copy these files to use the same layout on other computers.
 
 For human genes, ★ marks the **MANE Select** transcript, the one recommended for clinical reporting (MANE v1.5). The built-in transcripts date from 2021; where the current MANE Select version is newer, the current version number is shown.
 
@@ -103,7 +133,14 @@ Many samples, listed in a CSV or TSV manifest with the columns `sample`, `refere
 sangerscope batch manifest.csv --out results.tsv --report-dir reports
 ```
 
-The same batch analysis is available in the browser interface.
+The same batch analysis is available in the browser interface. Add `--known "c.743G>A,c.733G>A"` to `run` or `batch` to genotype known variants (printed in the report and on the terminal).
+
+Primers for the coding exons of a reference, or for a c. range:
+
+```bash
+sangerscope primers --ref TP53 --exon 5 7 --out primers.tsv
+sangerscope primers --ref TP53 --range c.376-20:c.672+15
+```
 
 # 4. Parameter optimization
 Generally SangerScope works fine with default parameters.<br>
@@ -146,5 +183,8 @@ Trimming view of the whole trace, peak height control, heterozygous indel view a
 ClinVar and Franklin links and genome positions (hg38, hg19) for human variants <br>
 Exon/intron number, automated ACMG classification (GeneBe) and ClinVar classification for human variants <br>
 PDF report, variant table (TSV, CSV) and JSON export <br>
-Organism identification: bacteria, fungi and viruses on this computer, forward and reverse reads combined, mixed-sample warning, known look-alike groups, many samples at once, PDF reports <br>
-Windows installer, and installation by one PowerShell line <br>
+Organism identification: bacteria, fungi and viruses on this computer, forward and reverse reads combined, mixed-sample warning, known look-alike groups, distance tree, many samples at once, PDF reports <br>
+Known-variant genotyping, coverage statement ("no variant detected in c.X to c.Y"), amplicons combined per patient, plate overview <br>
+Drug-resistance mutations (WHO catalogue for M. tuberculosis; quinolone resistance in other bacteria) <br>
+Primer design (Primer3), CRISPR editing analysis (TIDE), history of issued reports, laboratory report layout <br>
+Windows installer, installation by one PowerShell line, installation on macOS and Linux by one terminal line, and a Docker image for laboratory servers <br>

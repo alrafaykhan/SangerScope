@@ -59,6 +59,16 @@ def cmd_run(args) -> int:
 
     for message in result.messages:
         print(f"note: {message}", file=sys.stderr)
+    from .coverage import check_known, coverage, parse_list
+    from .resistance import annotate as resistance_hits
+
+    print(coverage(result).statement, file=sys.stderr)
+    known = check_known(result, parse_list(args.known)) if args.known else []
+    for call in known:
+        print(f"known variant {call.variant}: {call.label}. {call.detail}", file=sys.stderr)
+    hits = resistance_hits(result)
+    for hit in hits:
+        print(f"resistance: {hit.variant} {hit.protein}: {hit.drug}, {hit.level} ({hit.source})", file=sys.stderr)
     fwd_name = Path(args.fwd).name if args.fwd else ""
     rev_name = Path(args.rev).name if args.rev else ""
     if args.format == "json":
@@ -71,7 +81,7 @@ def cmd_run(args) -> int:
         sys.stdout.write(text if text.endswith("\n") else text + "\n")
     if args.report:
         if args.report.lower().endswith(".pdf"):
-            Path(args.report).write_bytes(to_pdf_report(result, fwd_name, rev_name))
+            Path(args.report).write_bytes(to_pdf_report(result, fwd_name, rev_name, known=known, resistance=hits))
         else:
             Path(args.report).write_text(to_html_report(result, fwd_name, rev_name))
     return 0
@@ -131,8 +141,13 @@ def cmd_batch(args) -> int:
                 writer.writerow({"sample": sample, "status": status, **v})
             if args.report_dir:
                 Path(args.report_dir).mkdir(parents=True, exist_ok=True)
+                from .coverage import check_known, parse_list
+                from .resistance import annotate as resistance_hits
+
+                known = check_known(result, parse_list(args.known)) if args.known else []
                 (Path(args.report_dir) / f"{sample}.pdf").write_bytes(
-                    to_pdf_report(result, Path(fwd).name if fwd else "", Path(rev).name if rev else "", sample)
+                    to_pdf_report(result, Path(fwd).name if fwd else "", Path(rev).name if rev else "", sample,
+                                  known=known, resistance=resistance_hits(result))
                 )
             print(f"{sample}: {len(variants)} variant(s)", file=sys.stderr)
     print(f"{len(rows) - failures} of {len(rows)} samples analysed; results in {args.out}", file=sys.stderr)
@@ -255,6 +270,78 @@ def cmd_identify(args) -> int:
     return 1 if failed == len(samples) else 0
 
 
+def cmd_crispr(args) -> int:
+    """Editing efficiency of edited traces against a control (TIDE decomposition)."""
+    from . import crispr
+    from .trace import Trace
+
+    try:
+        control = Trace.from_file(args.control)
+    except (OSError, ValueError) as ex:
+        print(f"error: control trace: {ex}", file=sys.stderr)
+        return 1
+    settings = crispr.Settings(cut_offset=args.cut_after, max_indel=args.max_indel, window_length=args.window)
+    rows = []
+    for path in args.edited:
+        try:
+            rows.append((Path(path).name, crispr.analyse(control, Trace.from_file(path), args.guide, settings), ""))
+        except (crispr.CrisprError, OSError, ValueError) as ex:
+            rows.append((Path(path).name, None, str(ex)))
+            print(f"{Path(path).name}: error: {ex}", file=sys.stderr)
+    text = crispr.to_tsv(rows)
+    if args.out:
+        Path(args.out).write_text(text)
+    else:
+        sys.stdout.write(text)
+    if args.report:
+        folder = Path(args.report)
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, result, _ in rows:
+            if result is not None:
+                (folder / f"{Path(name).stem}_crispr.pdf").write_bytes(crispr.to_pdf(name, Path(args.control).name, result))
+    for name, result, _ in rows:
+        if result is not None:
+            print(f"{name}: editing efficiency {100 * result.efficiency:.1f}% (R² {result.r_squared:.2f}); "
+                  + ", ".join(f"{crispr.size_label(s)} {100 * f:.0f}%" for s, f in result.components[:5]), file=sys.stderr)
+    return 1 if all(r is None for _, r, _ in rows) else 0
+
+
+def cmd_primers(args) -> int:
+    """PCR / sequencing primers for the coding exons (or a c. range) of a reference."""
+    from . import primers
+
+    try:
+        reference = resolve(args.ref, args.reference_dir)
+    except (ReferenceError, OSError) as ex:
+        print(f"error: {ex}", file=sys.stderr)
+        return 1
+    if args.range:
+        lookup = {primers.c_notation(reference, g): g for g in range(1, len(reference.sequence) + 1)}
+        try:
+            first_c, last_c = [p.strip() for p in args.range.split(":")]
+            wanted = [(f"{first_c} to {last_c}", lookup[first_c], lookup[last_c])]
+        except (ValueError, KeyError):
+            print("error: give the range as FIRST:LAST in c. notation, for example c.376-20:c.672+15", file=sys.stderr)
+            return 2
+    else:
+        wanted = [(label.split(" (")[0], a, b) for label, a, b in primers.targets(reference)]
+        if args.exon:
+            wanted = [t for t in wanted if t[0].split()[-1] in {str(e) for e in args.exon}]
+    amplicons, failed = [], 0
+    for label, a, b in wanted:
+        try:
+            amplicons += primers.design(reference, a, b, label, args.margin, count=args.pairs)
+        except primers.PrimerError as ex:
+            failed += 1
+            print(f"{label}: {ex}", file=sys.stderr)
+    text = primers.to_tsv(amplicons)
+    if args.out:
+        Path(args.out).write_text(text)
+    else:
+        sys.stdout.write(text)
+    return 1 if failed and not amplicons else 0
+
+
 def _free_port(preferred: int) -> int:
     """`preferred` if nothing listens on it, otherwise a free port chosen by the system."""
     import socket
@@ -289,11 +376,11 @@ def _open_browser_when_ready(url: str, timeout: float = 90.0) -> None:
 def cmd_app(args) -> int:
     app = Path(__file__).resolve().parent / "app.py"
     port = args.port or _free_port(8501)
-    url = f"http://localhost:{port}"
+    url = f"http://{'localhost' if args.address in ('localhost', '127.0.0.1', '0.0.0.0') else args.address}:{port}"
     command = [
         sys.executable, "-m", "streamlit", "run", str(app),
         "--server.port", str(port),
-        "--server.address", "localhost",
+        "--server.address", args.address,
         "--server.headless", "true",
         "--browser.gatherUsageStats", "false",
         "--server.fileWatcherType", "none",
@@ -327,6 +414,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--format", choices=["tsv", "csv", "json"], default="tsv")
     run.add_argument("--out", help="write the variant table to this file instead of standard output")
     run.add_argument("--report", help="also write a report to this file (.pdf or .html)")
+    run.add_argument("--known", help="known variants to genotype, comma-separated, for example \"c.743G>A,c.733G>A\"")
     _add_settings(run)
     run.set_defaults(func=cmd_run)
 
@@ -334,6 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     batch.add_argument("manifest")
     batch.add_argument("--out", required=True, help="output table (.tsv or .csv)")
     batch.add_argument("--report-dir", help="also write one PDF report per sample into this folder")
+    batch.add_argument("--known", help="known variants to genotype in every sample (printed in the reports)")
     _add_settings(batch)
     batch.set_defaults(func=cmd_batch)
 
@@ -357,9 +446,33 @@ def main(argv: list[str] | None = None) -> int:
     ident.add_argument("--analyst", help="analyst name printed on the PDF reports")
     ident.set_defaults(func=cmd_identify)
 
+    crispr = sub.add_parser("crispr", help="CRISPR editing efficiency of edited traces against a control (TIDE)")
+    crispr.add_argument("control", help="trace of the unedited control (.ab1)")
+    crispr.add_argument("edited", nargs="+", help="trace(s) of the edited sample(s), read with the same primer")
+    crispr.add_argument("--guide", required=True, help="guide sequence (protospacer, 5'->3', without the PAM)")
+    crispr.add_argument("--cut-after", type=int, default=17, help="cut after this base of the guide (default 17, SpCas9)")
+    crispr.add_argument("--max-indel", type=int, default=10, help="largest insertion/deletion searched (default 10)")
+    crispr.add_argument("--window", type=int, default=100, help="decomposition window in bases (default 100)")
+    crispr.add_argument("--out", help="write the table (TSV) to this file instead of standard output")
+    crispr.add_argument("--report", help="write one PDF report per edited sample into this folder")
+    crispr.set_defaults(func=cmd_crispr)
+
+    prim = sub.add_parser("primers", help="design PCR/sequencing primers for the coding exons of a reference (Primer3)")
+    prim.add_argument("--ref", required=True, help="reference, as for 'run'")
+    prim.add_argument("--exon", type=int, nargs="+", help="only these exon numbers (default: all coding exons)")
+    prim.add_argument("--range", help="a c. range instead of exons, for example c.376-20:c.672+15")
+    prim.add_argument("--margin", type=int, default=60, help="distance of the primers from the target (default 60)")
+    prim.add_argument("--pairs", type=int, default=1, help="primer pairs per amplicon (default 1)")
+    prim.add_argument("--out", help="write the table (TSV) to this file instead of standard output")
+    prim.add_argument("--reference-dir", type=Path, default=None, help="folder or references.zip with the built-in references")
+    prim.set_defaults(func=cmd_primers)
+
     app = sub.add_parser("app", help="start the browser interface")
     app.add_argument("--port", type=int, default=None)
     app.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
+    app.add_argument("--address", default="localhost",
+                     help="network address to listen on (default localhost: this computer only; 0.0.0.0 makes it "
+                          "reachable from other computers, for a laboratory server)")
     app.set_defaults(func=cmd_app)
 
     args = parser.parse_args(argv)

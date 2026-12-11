@@ -728,6 +728,125 @@ def acmg_box(variant) -> None:
         )
 
 
+KNOWN_ICON = {"heterozygous": "🧬 Heterozygous", "homozygous": "🧬 Homozygous", "absent": "✅ Not present",
+              "other": "⚠️ A different change", "not covered": "⬜ Not covered", "check": "⚠️ Check the traces",
+              "invalid": "❓ Not understood"}
+
+
+def known_variants_input(key: str) -> list[str]:
+    """Text box for the variants to check; the list is kept while the user moves between samples."""
+    from sangerscope.coverage import parse_list
+
+    text = st.text_area(
+        "Known variants to check (optional)", key=key, height=90,
+        placeholder="One per line in c. notation, for example\nc.743G>A\nc.357_368del",
+        help="For each variant, SangerScope reads the genotype at exactly that position and reports it as "
+             "heterozygous, homozygous, not present or not covered — for example for familial variants or to "
+             "confirm a result from NGS.",
+    )
+    return parse_list(text)
+
+
+def known_table(calls) -> pd.DataFrame:
+    return pd.DataFrame([{"Variant": c.variant, "Result": KNOWN_ICON.get(c.status, c.label), "Details": c.detail}
+                         for c in calls])
+
+
+def coverage_panel(result: Result) -> None:
+    from sangerscope.coverage import coverage
+
+    cov = coverage(result)
+    st.markdown(f"**{cov.statement}**")
+    if cov.segments:
+        two = result.fwd_trace is not None and result.rev_trace is not None
+        st.dataframe(pd.DataFrame([
+            {"Coding part": seg.label, "From": seg.first, "To": seg.last, "Coding bases": seg.total,
+             "Analysed": f"{seg.analysed} ({100 * seg.analysed / seg.total:.0f}%)"}
+            | ({"On both strands": f"{seg.both} ({100 * seg.both / seg.total:.0f}%)"} if two else {})
+            for seg in cov.segments
+        ]), width="stretch", hide_index=True)
+    if cov.ranges:
+        st.caption("A position counts as analysed when at least one trace has a base there with quality Q20 or higher. "
+                   "Parts of coding exons that are not analysed need another read or primer pair (see the primer "
+                   "design under the reference).")
+
+
+def resistance_hits(result: Result) -> list:
+    from sangerscope import resistance
+
+    try:
+        return resistance.annotate(result)
+    except Exception:
+        return []
+
+
+def resistance_banner(result: Result, hits: list) -> None:
+    from sangerscope import resistance
+
+    note = resistance.catalogue_note(result.reference)
+    for h in hits:
+        st.error(f"**{h.variant} {h.protein} — {h.drug}: {h.level}.** {h.note} *Source: {h.source}.*",
+                 icon=":material/medication:")
+    if note:
+        st.caption(("No known resistance mutation found. " if not hits else "") + note)
+
+
+def save_history(kind: str, samples: list, reference: str, summary: str, files: dict, analyst: str = "") -> None:
+    """Called when a report is downloaded: keeps the exact file in the history (if switched on)."""
+    from sangerscope import history
+
+    try:
+        history.add(kind, samples, reference, summary, files, analyst)
+    except OSError:
+        pass
+
+
+def primer_panel(reference: Reference) -> None:
+    """Primer design for an exon or any c. range of the chosen reference."""
+    from sangerscope import primers
+
+    exon_targets = primers.targets(reference)
+    if not exon_targets:
+        st.caption("Primer design needs a reference with marked coding regions.")
+        return
+    choice = st.selectbox("Target", [t[0] for t in exon_targets] + ["Custom range…"], key="primer_target")
+    if choice == "Custom range…":
+        c1, c2 = st.columns(2)
+        first_c = c1.text_input("From (c. position)", "c.1", key="primer_from")
+        last_c = c2.text_input("To (c. position)", "c.100", key="primer_to")
+        lookup = {primers.c_notation(reference, g): g for g in range(1, len(reference.sequence) + 1)}
+        first, last = lookup.get(first_c.strip()), lookup.get(last_c.strip())
+        label = f"{first_c.strip()} to {last_c.strip()}"
+    else:
+        _, first, last = next(t for t in exon_targets if t[0] == choice)
+        label = choice.split(" (")[0]
+    margin = st.slider("Distance of the primers from the target (bases)", 30, 120, primers.MARGIN, 5, key="primer_margin",
+                       help="The first 30–50 bases of a Sanger read are unreadable; keep the target further away.")
+    if st.button("Design primers", key="primer_go", icon=":material/biotech:"):
+        if first is None or last is None:
+            st.error("Write the positions as in the variant names, for example c.376-20 or c.672+15.")
+            return
+        try:
+            with st.spinner("Designing primers (Primer3)…"):
+                st.session_state["primer_result"] = (reference.name, primers.design(reference, first, last, label, margin))
+        except primers.PrimerError as ex:
+            st.error(str(ex))
+            st.session_state.pop("primer_result", None)
+    stored = st.session_state.get("primer_result")
+    if stored and stored[0] == reference.name:
+        for pairs in stored[1]:
+            st.markdown(f"**{pairs[0].target}** — covers {pairs[0].covers}")
+            st.dataframe(pd.DataFrame([{
+                "Pair": k, "Forward primer (5'→3')": p.left, "Reverse primer (5'→3')": p.right,
+                "Tm (°C)": f"{p.left_tm} / {p.right_tm}", "GC %": f"{p.left_gc:.0f} / {p.right_gc:.0f}",
+                "Product (bp)": p.product, "Forward at": p.left_c, "Reverse at": p.right_c,
+            } for k, p in enumerate(pairs, 1)]), width="stretch", hide_index=True)
+        st.download_button("Download the primers (TSV)", primers.to_tsv(stored[1]), "primers.tsv",
+                           "text/tab-separated-values", key="primer_dl")
+        st.caption("Primer3 with Tm 57–63 °C, 18–26 bases, GC 30–70%. Common SNPs in the primer sites are not checked: "
+                   "check the primers (for example with SNPCheck or UCSC In-Silico PCR) before ordering.")
+
+
 def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
     variants = result.variants
     for message in result.messages:
@@ -761,13 +880,28 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
     )
 
     has_hetero_view = result.fwd_hetero is not None or result.rev_hetero is not None
-    names = ["Variants", "Alignment"] + (["Heterozygous indel"] if has_hetero_view else []) + ["Download"]
+    names = ["Variants", "Known variants", "Coverage", "Alignment"] + (["Heterozygous indel"] if has_hetero_view else []) + ["Download"]
     tabs = dict(zip(names, st.tabs(names)))
 
     selected = None
     poor = [v for v in variants if v.quality == "poor"]
     shown = variants
+    hits = resistance_hits(result)
+    resistant = {h.variant: h for h in hits}
+    with tabs["Known variants"]:
+        from sangerscope.coverage import check_known
+
+        wanted = known_variants_input("known_variants")
+        known = check_known(result, wanted) if wanted else []
+        st.session_state["known_calls"] = known
+        if known:
+            st.dataframe(known_table(known), width="stretch", hide_index=True)
+            st.caption("The results are printed in the PDF report. Heterozygous: both the reference and the variant base "
+                       "are seen; not present: only the reference base, read with good quality.")
+    with tabs["Coverage"]:
+        coverage_panel(result)
     with tabs["Variants"]:
+        resistance_banner(result, hits)
         if not variants:
             st.success("No variant was found: the traces match the reference over the region they cover.")
         else:
@@ -798,6 +932,7 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
                             "ClinVar": (v.acmg.clinvar if v.acmg else "") or "—"}
                            if any(x.acmg for x in variants) else {}),
                         "Found in": FOUND_IN.get(v.detected_in, v.detected_in),
+                        **({"Resistance": f"{resistant[v.hgvs].drug}" if v.hgvs in resistant else "—"} if resistant else {}),
                         "Can also be written as": v.to_dict()["equivalent_expressions"],
                     }
                     for v in variants
@@ -877,9 +1012,18 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
         c1, c2, c3 = st.columns(3)
         with c1:
             st.markdown("**Report**  \nA page to print or file, with the variants, trace pictures and the alignment.")
+            known_calls = st.session_state.get("known_calls") or []
+            report = to_pdf_report(result, fwd_name, rev_name, sample, analyst, listed, known_calls, hits)
+            summary = (f"{len(result.variants)} variant(s)" + (": " + ", ".join(v.hgvs for v in result.variants[:6])
+                                                               if result.variants else "")
+                       + (f"; known variants: " + ", ".join(f"{c.variant} {c.label.lower()}" for c in known_calls)
+                          if known_calls else ""))
             st.download_button(
-                "Download report (PDF)", lambda: to_pdf_report(result, fwd_name, rev_name, sample, analyst, listed),
-                f"{sample or stem}_report.pdf", "application/pdf", type="primary",
+                "Download report (PDF)", report, f"{sample or stem}_report.pdf", "application/pdf", type="primary",
+                on_click=save_history,
+                args=("variants", [sample or stem], result.reference.name, summary,
+                      {f"{sample or stem}_report.pdf": report, f"{sample or stem}_variants.tsv":
+                       to_delimited(result, extra={"sample": sample} if sample else None)}, analyst),
             )
         with c2:
             st.markdown("**Table**  \nThe variant list for Excel or a laboratory information system.")
@@ -1056,6 +1200,19 @@ def identification_details(sample, key: str) -> None:
             for h in result.hits[:15]
         ]), width="stretch", hide_index=True, key=f"hits_{key}",
             column_config={"Accession": st.column_config.LinkColumn("Accession", display_text=r"nuccore/(.*)$")})
+    if query and any(h.segment for h in result.hits) and \
+            st.toggle("Show a distance tree of the best matches", key=f"tree_{key}",
+                      help="Neighbour-joining tree of the sample and the best match of each species, from pairwise "
+                           "differences in the region read. A quick picture from one gene, not a phylogenetic analysis."):
+        from sangerscope import tree
+
+        with st.spinner("Comparing the matches…"):
+            data = tree.build(query.sequence, result.hits)
+        if data is None:
+            st.caption("Too few different species among the matches for a tree.")
+        else:
+            st.plotly_chart(tree.figure(data), width="stretch", key=f"treefig_{key}", config={"displaylogo": False})
+            st.dataframe(pd.DataFrame(tree.closest_table(data)), width="stretch", hide_index=True, key=f"treetab_{key}")
 
 
 def reference_set_panel(database: str) -> None:
@@ -1242,23 +1399,80 @@ def identify_page() -> None:
         if single:
             if sample_id:
                 shown.name = sample_id
-            st.download_button("Download the report (PDF)", idreport.to_pdf(shown, analyst),
+            report = idreport.to_pdf(shown, analyst)
+            st.download_button("Download the report (PDF)", report,
                                f"{shown.name}_identification.pdf", "application/pdf", type="primary",
-                               icon=":material/picture_as_pdf:")
+                               icon=":material/picture_as_pdf:", on_click=save_history,
+                               args=("identify", [shown.name], database, idreport.rows([shown])[0]["result"] + ": "
+                                     + (idreport.rows([shown])[0]["best_match"] or "-"),
+                                     {f"{shown.name}_identification.pdf": report}, analyst))
         else:
             archive = io.BytesIO()
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
                 for sample in samples:
                     z.writestr(f"{sample.name}_identification.pdf", idreport.to_pdf(sample, analyst))
             d1, d2 = st.columns(2)
-            d1.download_button("Download the table (TSV)", idreport.to_tsv(samples), "identifications.tsv",
-                               "text/tab-separated-values", width="stretch", icon=":material/table:")
+            table_text = idreport.to_tsv(samples)
+            history_args = ("identify", [x.name for x in samples], database,
+                            "; ".join(f"{r['sample']}: {r['best_match'] or r['result']}" for r in idreport.rows(samples))[:500],
+                            {"identifications.tsv": table_text, "identification_reports.zip": archive.getvalue()}, analyst)
+            d1.download_button("Download the table (TSV)", table_text, "identifications.tsv",
+                               "text/tab-separated-values", width="stretch", icon=":material/table:",
+                               on_click=save_history, args=history_args)
             d2.download_button("Download all reports (ZIP of PDFs)", archive.getvalue(), "identification_reports.zip",
-                               "application/zip", width="stretch", icon=":material/folder_zip:")
+                               "application/zip", width="stretch", icon=":material/folder_zip:",
+                               on_click=save_history, args=history_args)
+            from sangerscope import plate
+
+            wells = {}
+            for x in samples:
+                level = "failed" if x.error else ("check" if (x.query and (x.query.notes or x.query.possibly_mixed))
+                                                  or (x.result and x.result.level != "species") else "good")
+                for name in x.files:
+                    well = plate.well_of(name)
+                    if well:
+                        wells[well] = (level, f"{x.name}: {x.status}")
+            if wells:
+                with st.expander("Plate overview", icon=":material/grid_on:"):
+                    st.plotly_chart(plate.figure(wells), width="stretch", key="identify_plate",
+                                    config={"displaylogo": False})
     footer()
 
 
 BATCH_STEPS = ["Choose the reference", "Add all trace files", "Check the pairing and run", "Review the results"]
+
+
+def patient_of(sample: str) -> str:
+    """Patient of an amplicon sample name: the part before the first _ or -."""
+    import re
+
+    return re.split(r"[_\-]", sample, maxsplit=1)[0] or sample
+
+
+def batch_patients(batch: dict, reference: Reference) -> None:
+    """Amplicons of the same patient together: all variants and the coding exons analysed."""
+    from sangerscope.coverage import combined
+
+    groups: dict[str, list[str]] = {}
+    for row in batch["summary"]:
+        groups.setdefault(patient_of(row["Sample"]), []).append(row["Sample"])
+    table = []
+    for patient, samples in groups.items():
+        results = [batch["results"][s] for s in samples if s in batch["results"]]
+        summary = combined(reference, results) if results else {"coding_total": 0, "coding_analysed": 0, "missing": []}
+        variants = [f"{r['variant']} ({ZYGOSITY.get(r['zygosity'], r['zygosity']).lower()})"
+                    for r in batch["rows"] if r["sample"] in samples]
+        table.append({
+            "Patient": patient, "Amplicons": len(samples), "Analysed": sum(1 for s in samples if s in batch["results"]),
+            "Variants": ", ".join(dict.fromkeys(variants)) or "none",
+            **({"Coding bases analysed": f"{summary['coding_analysed']:,} of {summary['coding_total']:,} "
+                                         f"({100 * summary['coding_analysed'] / summary['coding_total']:.0f}%)",
+                "Coding exons not fully analysed": ", ".join(summary["missing"]) or "none"}
+               if summary["coding_total"] else {}),
+        })
+    st.dataframe(pd.DataFrame(table), width="stretch", hide_index=True)
+    st.caption("A variant found in two overlapping amplicons is listed once. Coding exons not fully analysed need "
+               "another amplicon; primers can be designed in “One sample” mode under the reference.")
 
 
 def batch_page() -> None:
@@ -1296,15 +1510,28 @@ def batch_page() -> None:
             "The noisy ends are cut off automatically here. A sample marked “trimming needs review” may hide a "
             "heterozygous insertion or deletion: open it as one sample to check."
         )
+        wanted = known_variants_input("batch_known_variants")
+        grouped = st.checkbox(
+            "Several amplicons per patient: combine the samples whose names start the same (up to the first _ or -)",
+            key="batch_group",
+            help="For example P01_ex2_F.ab1, P01_ex3_F.ab1 and P01_ex4_F.ab1 are three amplicons of patient P01. The "
+                 "results then also show, per patient, all variants and how much of the coding sequence was analysed.",
+        )
         settings = advanced_settings(custom)
         run_clicked = st.button(f"Analyse {len(pairs)} sample{'s' if len(pairs) != 1 else ''}", type="primary", width="stretch")
 
     signature = (
         reference.name, tuple(reference.cdna_start or []), tuple(sorted((n, digest(f.getvalue())) for n, f in by_name.items())),
         settings.second_peak_cutoff, settings.gap_open_penalty, settings.delins_cutoff, settings.first_number,
+        tuple(wanted),
     )
     if run_clicked:
-        summary, rows, reports, results = [], [], {}, {}
+        from sangerscope.coverage import check_known, coverage
+
+        from sangerscope import resistance
+
+        summary, rows, reports, results, known_rows, wells = [], [], {}, {}, [], {}
+        resistance_note = resistance.catalogue_note(reference)
         progress = st.progress(0.0, text="Starting…")
         for i, pair in enumerate(pairs):
             progress.progress(i / len(pairs), text=f"Analysing {pair.sample} ({i + 1} of {len(pairs)})…")
@@ -1319,32 +1546,56 @@ def batch_page() -> None:
                     review = review or not raw.trim_is_unremarkable(*raw.suggested_trim(), DEFAULT_TRIM_WITHOUT_CONFIRM)
                 except Exception:
                     pass
+            from sangerscope import plate
+
+            def mark_wells(level: str, text: str) -> None:
+                for name in (pair.forward, pair.reverse):
+                    well = plate.well_of(name) if name else None
+                    if well:
+                        wells[well] = (level, f"{pair.sample} ({name}): {text}")
+
             try:
                 result = analyze(reference, fwd, rev, settings)
             except AnalysisError as ex:
                 summary.append({"Sample": pair.sample, "Status": "❌ " + str(ex).splitlines()[0], "Variants": None, "To check": None, "Trace quality": ""})
+                mark_wells("failed", str(ex).splitlines()[0])
                 continue
             notes = [m.splitlines()[0] for m in result.messages]
             if review:
                 notes.append("trimming needs review")
             worst = max((q.level for q in result.trace_quality), key=lambda x: ["good", "check", "poor"].index(x), default="good")
+            cov = coverage(result)
+            known = check_known(result, wanted) if wanted else []
+            hits = resistance_hits(result)
+            resistant = {h.variant: h for h in hits}
             summary.append({
                 "Sample": pair.sample,
                 "Status": "✅ analysed" + (" · " + " · ".join(notes) if notes else ""),
                 "Variants": len(result.variants),
                 "To check": sum(1 for v in result.variants if v.quality != "good"),
                 "Trace quality": QUALITY[worst],
+                "Analysed": ", ".join(f"{a} to {b}" for a, b, _ in cov.ranges) or "—",
+                **({"Coding bases analysed": f"{cov.coding_analysed:,} of {cov.coding_total:,}"} if cov.coding_total else {}),
+                **({"Resistance": "; ".join(f"{h.protein} ({h.drug})" for h in hits) or "none found"}
+                   if resistance_note else {}),
+                **{f"{c.variant}": KNOWN_ICON.get(c.status, c.label) for c in known},
             })
+            for call in known:
+                known_rows.append({"Sample": pair.sample, "Variant": call.variant,
+                                   "Result": KNOWN_ICON.get(call.status, call.label), "Details": call.detail})
+            mark_wells(worst, f"{len(result.variants)} variant(s), trace quality {worst}")
             if acmg.human_transcript(reference):
                 exons.annotate(result)
                 score_acmg(result)
             for index, v in enumerate(result.variants):
-                rows.append({"sample": pair.sample, "_index": index, **v.to_dict()})
-            reports[pair.sample] = to_pdf_report(result, pair.forward or "", pair.reverse or "", pair.sample)
+                rows.append({"sample": pair.sample, "_index": index, **v.to_dict(),
+                             "resistance": f"{resistant[v.hgvs].drug} ({resistant[v.hgvs].level})" if v.hgvs in resistant else ""})
+            reports[pair.sample] = to_pdf_report(result, pair.forward or "", pair.reverse or "", pair.sample,
+                                                 known=known, resistance=hits)
             results[pair.sample] = result  # kept so that the peaks of any variant can be shown
         progress.empty()
         st.session_state["batch"] = {"signature": signature, "summary": summary, "rows": rows, "reports": reports,
-                                     "results": results}
+                                     "results": results, "known": known_rows, "wells": wells}
 
     batch = st.session_state.get("batch")
     current = batch is not None and batch["signature"] == signature
@@ -1367,9 +1618,31 @@ def batch_page() -> None:
                 '<div class="ss-tiles">' + "".join(f'<div class="ss-tile"><div class="n">{n}</div><div class="l">{l}</div></div>' for n, l in tiles) + "</div>",
                 unsafe_allow_html=True,
             )
-            all_variants, by_sample, downloads = st.tabs(["All variants", "Samples", "Download"])
+            tab_names = ["All variants", "Samples"] + (["Known variants"] if batch.get("known") else []) \
+                + (["Per patient"] if st.session_state.get("batch_group") else []) \
+                + (["Plate"] if batch.get("wells") else []) + ["Download"]
+            batch_tabs = dict(zip(tab_names, st.tabs(tab_names)))
+            all_variants, by_sample, downloads = batch_tabs["All variants"], batch_tabs["Samples"], batch_tabs["Download"]
             with by_sample:
                 st.dataframe(pd.DataFrame(batch["summary"]), width="stretch", hide_index=True)
+            if "Known variants" in batch_tabs:
+                with batch_tabs["Known variants"]:
+                    known_df = pd.DataFrame(batch["known"])
+                    st.dataframe(known_df.pivot_table(index="Sample", columns="Variant", values="Result", aggfunc="first")
+                                 .reset_index(), width="stretch", hide_index=True)
+                    with st.expander("Details per sample"):
+                        st.dataframe(known_df, width="stretch", hide_index=True)
+            if "Per patient" in batch_tabs:
+                with batch_tabs["Per patient"]:
+                    batch_patients(batch, reference)
+            if "Plate" in batch_tabs:
+                with batch_tabs["Plate"]:
+                    from sangerscope import plate
+
+                    st.plotly_chart(plate.figure(batch["wells"]), width="stretch", key="batch_plate",
+                                    config={"displaylogo": False})
+                    st.caption("The well of each trace file is read from its name (for example …_A01.ab1). Colour: the "
+                               "worst trace quality of the sample; grey: could not be analysed.")
             with all_variants:
                 poor = sum(1 for r in rows if r["quality"] == "poor")
                 show_poor = st.toggle(f"Show the {poor} variant(s) with poor signal quality", value=True, key="batch_show_poor") if poor else True
@@ -1387,6 +1660,7 @@ def batch_page() -> None:
                                 **({"ACMG (automated)": r["acmg_automated"] or "—", "ClinVar": r["clinvar"] or "—"}
                                    if any(x["acmg_automated"] for x in listed) else {}),
                                 "Found in": FOUND_IN.get(r["detected_in"], r["detected_in"]),
+                                **({"Resistance": r.get("resistance") or "—"} if any(x.get("resistance") for x in listed) else {}),
                             }
                             for r in listed
                         ])
@@ -1422,10 +1696,225 @@ def batch_page() -> None:
                 c1, c2 = st.columns(2)
                 with c1:
                     st.markdown("**All variants in one table**  \nOne row per variant, with the sample name, for Excel.")
-                    st.download_button("Download table (TSV)", out.getvalue(), "sangerscope_batch_variants.tsv", "text/tab-separated-values", type="primary")
+                    samples_done = [r["Sample"] for r in batch["summary"]]
+                    history_args = ("batch", samples_done, reference.name,
+                                    f"{len(samples_done)} samples, {len(rows)} variants",
+                                    {"sangerscope_batch_variants.tsv": out.getvalue(),
+                                     "sangerscope_batch_reports.zip": archive.getvalue()})
+                    st.download_button("Download table (TSV)", out.getvalue(), "sangerscope_batch_variants.tsv",
+                                       "text/tab-separated-values", type="primary", on_click=save_history, args=history_args)
                 with c2:
                     st.markdown("**One report per sample**  \nA zip file with a PDF report for every analysed sample.")
-                    st.download_button("Download reports (ZIP)", archive.getvalue(), "sangerscope_batch_reports.zip", "application/zip")
+                    st.download_button("Download reports (ZIP)", archive.getvalue(), "sangerscope_batch_reports.zip",
+                                       "application/zip", on_click=save_history, args=history_args)
+    footer()
+
+
+def crispr_page() -> None:
+    """Editing efficiency and indel spectrum of CRISPR-edited samples against an unedited control."""
+    from sangerscope import crispr
+
+    with st.container(border=True):
+        card_title(1, "Traces and guide", "The trace of the unedited control and of one or more edited samples, read with "
+                                          "the same primer, and the guide sequence.")
+        c1, c2 = st.columns(2)
+        control_file = c1.file_uploader("Control (unedited) trace", type=["ab1", "abi"], key="crispr_control")
+        edited_files = c2.file_uploader("Edited trace(s)", type=["ab1", "abi"], accept_multiple_files=True,
+                                        key="crispr_edited")
+        guide = st.text_input("Guide sequence (protospacer, 5'→3', without the PAM)", key="crispr_guide",
+                              placeholder="for example GAGTCCGAGCAGAAGAAGAA")
+        with st.expander("Settings (the defaults suit SpCas9)"):
+            s1, s2, s3 = st.columns(3)
+            cut_offset = s1.number_input("Cut after base of the guide", 1, 30, 17, key="crispr_cut",
+                                         help="SpCas9 cuts 3 bases before the PAM, that is after base 17 of a 20-base guide.")
+            max_indel = s2.slider("Largest indel searched", 2, 30, 10, key="crispr_max")
+            window = s3.slider("Decomposition window (bases)", 40, 300, 100, 10, key="crispr_window")
+        run = st.button("Analyse editing", type="primary", width="stretch",
+                        disabled=not (control_file and edited_files and guide))
+    if not (control_file and edited_files):
+        st.info("Add the control trace, the edited trace(s) and the guide sequence.")
+        footer()
+        return
+    signature = (digest(control_file.getvalue()), tuple(digest(f.getvalue()) for f in edited_files), guide, cut_offset,
+                 max_indel, window)
+    if run:
+        settings = crispr.Settings(cut_offset=int(cut_offset), max_indel=int(max_indel), window_length=int(window))
+        rows = []
+        try:
+            control = raw_trace(control_file.getvalue())
+        except Exception:
+            st.error("The control trace could not be read.")
+            footer()
+            return
+        for f in edited_files:
+            try:
+                rows.append((f.name, crispr.analyse(control, raw_trace(f.getvalue()), guide, settings), ""))
+            except crispr.CrisprError as ex:
+                rows.append((f.name, None, str(ex)))
+            except Exception:
+                rows.append((f.name, None, "The trace file could not be read."))
+        st.session_state["crispr"] = (signature, rows)
+    stored = st.session_state.get("crispr")
+    if not (stored and stored[0] == signature):
+        footer()
+        return
+    rows = stored[1]
+    with st.container(border=True):
+        card_title(2, "Results")
+        table = pd.DataFrame([{
+            "Edited sample": name, "Editing efficiency": f"{100 * r.efficiency:.1f}%" if r else "",
+            "R²": f"{r.r_squared:.2f}" if r else "",
+            "Main indels": ", ".join(f"{crispr.size_label(sz)} {100 * f:.0f}%" for sz, f in r.components[:4]) if r else error,
+        } for name, r, error in rows])
+        picked = st.dataframe(table, width="stretch", hide_index=True, on_select="rerun", selection_mode="single-row",
+                              key=f"crispr_table_{abs(hash(signature)) % 10**8}") if len(rows) > 1 else None
+        index = picked.selection.rows[0] if picked and picked.selection and picked.selection.rows else 0
+        name, result, error = rows[index]
+        if len(rows) == 1:
+            st.dataframe(table, width="stretch", hide_index=True)
+        if result is None:
+            st.error(f"{name}: {error}")
+        else:
+            for note in result.notes:
+                st.warning(note)
+            st.markdown(
+                '<div class="ss-tiles">' + "".join(f'<div class="ss-tile"><div class="n">{n}</div><div class="l">{l}</div></div>'
+                                                   for n, l in [(f"{100 * result.efficiency:.1f}%", "editing efficiency"),
+                                                                (f"{100 * (1 - result.efficiency):.1f}%", "unchanged"),
+                                                                (f"{result.r_squared:.2f}", "R² of the fit")]) + "</div>",
+                unsafe_allow_html=True,
+            )
+            bars = go.Figure(go.Bar(
+                x=result.sizes, y=[100 * f for f in result.fractions],
+                marker_color=["#64748b" if sz == 0 else "#0f766e" for sz in result.sizes],
+                text=[f"{100 * f:.0f}%" if f >= 0.01 else "" for f in result.fractions], textposition="outside",
+                hovertemplate="%{x:+d}: %{y:.1f}%<extra></extra>",
+            ))
+            bars.update_layout(height=300, margin=dict(l=10, r=10, t=20, b=40), xaxis_title="Indel size (bases)",
+                               yaxis_title="Share of sequences (%)", plot_bgcolor="rgba(0,0,0,0)")
+            bars.update_xaxes(dtick=1)
+            st.plotly_chart(bars, width="stretch", key="crispr_bars", config={"displaylogo": False})
+            if result.inserted_base:
+                st.caption(f"Most likely inserted base of the +1 insertion: **{result.inserted_base}**.")
+            positions = list(range(result.aberrant_start + 1, result.aberrant_start + len(result.aberrant_control) + 1))
+            aberrant = go.Figure()
+            aberrant.add_trace(go.Scatter(x=positions, y=[100 * v for v in result.aberrant_control], name="Control",
+                                          line=dict(color="#64748b", width=1)))
+            aberrant.add_trace(go.Scatter(x=positions, y=[100 * v for v in result.aberrant_edited], name="Edited",
+                                          line=dict(color="#0f766e", width=1.5)))
+            aberrant.add_vline(x=result.cut + 0.5, line_dash="dash", line_color="#dc2626",
+                               annotation_text="cut", annotation_position="top")
+            aberrant.update_layout(height=260, margin=dict(l=10, r=10, t=20, b=40), xaxis_title="Base of the read",
+                                   yaxis_title="Aberrant signal (%)", plot_bgcolor="rgba(0,0,0,0)",
+                                   legend=dict(orientation="h", y=1.12))
+            st.markdown("**Aberrant signal along the read** — the share of the signal that does not match the control "
+                        "base; it should rise after the cut site in an edited sample.")
+            st.plotly_chart(aberrant, width="stretch", key="crispr_aberrant", config={"displaylogo": False})
+            st.caption(f"Guide found on the {'forward' if result.strand == 1 else 'reverse'} strand of the read; cut after "
+                       f"base {result.cut} of the control read. Decomposition window: bases {result.window[0] + 1} to "
+                       f"{result.window[1]}. Method: TIDE (Brinkman et al. 2014).")
+        st.divider()
+        analyst = st.text_input("Analyst (printed on the reports)", key="crispr_analyst")
+        tsv = crispr.to_tsv(rows)
+        files = {"crispr_editing.tsv": tsv}
+        for n, r, _ in rows:
+            if r is not None:
+                files[f"{Path(n).stem}_crispr.pdf"] = crispr.to_pdf(n, control_file.name, r, analyst)
+        history_args = ("crispr", [n for n, _, _ in rows], f"guide {guide}",
+                        "; ".join(f"{n}: {100 * r.efficiency:.0f}%" if r else f"{n}: not analysed" for n, r, _ in rows)[:500],
+                        files, analyst)
+        d1, d2 = st.columns(2)
+        d1.download_button("Download the table (TSV)", tsv, "crispr_editing.tsv", "text/tab-separated-values",
+                           width="stretch", on_click=save_history, args=history_args)
+        if result is not None:
+            d2.download_button("Download the report of this sample (PDF)", files[f"{Path(name).stem}_crispr.pdf"],
+                               f"{Path(name).stem}_crispr.pdf", "application/pdf", type="primary", width="stretch",
+                               on_click=save_history, args=history_args)
+    footer()
+
+
+def history_page() -> None:
+    """Earlier analyses on this computer: search, look at and download the reports issued."""
+    from sangerscope import history
+
+    with st.container(border=True):
+        card_title(1, "History", "Every report or table downloaded is kept here with the date, the computer account "
+                                 "and the analyst.")
+        if not history.enabled():
+            st.info("The history is switched off in the lab settings.")
+        c1, c2 = st.columns([3, 1])
+        text = c1.text_input("Search (sample, reference, analyst, result, date)", key="history_search")
+        kinds = {"": "All"} | history.KINDS
+        kind = c2.selectbox("Kind", list(kinds), format_func=lambda k: kinds[k], key="history_kind")
+        found = history.search(text, kind)
+        if not found:
+            st.caption("Nothing found." if text or kind else "Nothing has been saved yet.")
+            footer()
+            return
+        table = pd.DataFrame([{
+            "Date": r.time.replace("T", " "), "Kind": history.KINDS.get(r.kind, r.kind), "Samples": ", ".join(r.samples)[:80],
+            "Reference / database": r.reference, "Result": r.summary[:120], "Analyst": r.analyst, "Account": r.user,
+        } for r in found])
+        event = st.dataframe(table, width="stretch", hide_index=True, on_select="rerun", selection_mode="single-row",
+                             key=f"history_table_{len(found)}_{abs(hash(text + kind)) % 10**6}")
+        rows = event.selection.rows if event and event.selection else []
+        if not rows:
+            st.caption("Click a row to open it.")
+            footer()
+            return
+        record = found[rows[0]]
+        st.markdown(f"**{history.KINDS.get(record.kind, record.kind)} · {record.time.replace('T', ' ')}**  \n"
+                    f"{record.summary}  \nSamples: {', '.join(record.samples)} · {record.reference} · "
+                    f"analyst {record.analyst or '—'} · account {record.user or '—'} · {record.software}")
+        columns = st.columns(max(1, len(record.files)))
+        for column, name in zip(columns, record.files):
+            mime = "application/pdf" if name.endswith(".pdf") else ("application/zip" if name.endswith(".zip")
+                                                                    else "text/tab-separated-values")
+            try:
+                column.download_button(name, history.read_file(record, name), name, mime, key=f"hist_{record.id}_{name}",
+                                       width="stretch")
+            except OSError:
+                column.caption(f"{name}: missing")
+        with st.popover("Delete this entry", icon=":material/delete:"):
+            st.write("The entry and its files are removed from this computer.")
+            if st.button("Delete", key=f"hist_delete_{record.id}", type="primary"):
+                history.delete(record)
+                st.rerun()
+    footer()
+
+
+def settings_page() -> None:
+    """The laboratory's report layout and the history switch."""
+    from sangerscope import labsettings
+
+    current = labsettings.load()
+    with st.container(border=True):
+        card_title(1, "Report layout", "Printed at the top and the end of every PDF report.")
+        with st.form("lab_settings"):
+            lab_name = st.text_input("Laboratory name", current["lab_name"])
+            address = st.text_area("Address and contact (one line each)", current["address"], height=90)
+            title = st.text_input("Report title (empty: “SangerScope report”)", current["report_title"])
+            header_note = st.text_input("Note under the title (for example the accreditation number)", current["header_note"])
+            footer_note = st.text_area("Note at the end of every report", current["footer_note"], height=70)
+            show_signatures = st.checkbox("Print sign-off lines at the end", current["show_signatures"])
+            signatures = st.text_area("Sign-off lines (one per line)", current["signatures"], height=70)
+            keep_history = st.checkbox("Keep the reports downloaded in the history on this computer", current["keep_history"])
+            logo = st.file_uploader("Laboratory logo (PNG or JPEG; printed top right)", type=["png", "jpg", "jpeg"])
+            remove_logo = st.checkbox("Remove the current logo", False) if labsettings.logo_path() else False
+            if st.form_submit_button("Save", type="primary"):
+                labsettings.save({"lab_name": lab_name, "address": address, "report_title": title,
+                                  "header_note": header_note, "footer_note": footer_note, "signatures": signatures,
+                                  "show_signatures": show_signatures, "keep_history": keep_history})
+                if logo is not None:
+                    labsettings.save_logo(logo.getvalue(), logo.name)
+                elif remove_logo:
+                    labsettings.save_logo(None)
+                st.success("Saved. New reports use these settings.")
+        logo_path = labsettings.logo_path()
+        if logo_path:
+            st.image(str(logo_path), width=160, caption="Current logo")
+        st.caption(f"Saved in {labsettings.home_dir()}. Copy the files lab_settings.json and lab_logo.* to other "
+                   "computers to use the same layout there.")
     footer()
 
 
@@ -1451,14 +1940,13 @@ def footer() -> None:
 def main() -> None:
     hero()
     mode = st.radio(
-        "Mode", ["One sample", "Many samples (batch)", "Identify organism"], horizontal=True,
-        label_visibility="collapsed", key="mode",
+        "Mode", ["One sample", "Many samples (batch)", "Identify organism", "CRISPR editing", "History", "Lab settings"],
+        horizontal=True, label_visibility="collapsed", key="mode",
     )
-    if mode == "Many samples (batch)":
-        batch_page()
-        return
-    if mode == "Identify organism":
-        identify_page()
+    pages = {"Many samples (batch)": batch_page, "Identify organism": identify_page, "CRISPR editing": crispr_page,
+             "History": history_page, "Lab settings": settings_page}
+    if mode in pages:
+        pages[mode]()
         return
     steps = st.empty()
 
@@ -1468,6 +1956,9 @@ def main() -> None:
         if reference is not None:
             detail = f" · {reference.description.split(' | source=')[0]}" if reference.description else ""
             st.success(f"Using {reference.name.removesuffix('.fasta')} ({len(reference.sequence):,} bases){detail}")
+            if reference.cdna_start:
+                with st.expander("Design PCR / sequencing primers for this reference", icon=":material/biotech:"):
+                    primer_panel(reference)
     with right, st.container(border=True):
         card_title(2, "Trace files", "The .ab1 files from the sequencer. One is enough; two confirm each other.")
         c1, c2 = st.columns(2)

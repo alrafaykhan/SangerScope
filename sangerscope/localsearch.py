@@ -313,7 +313,7 @@ def _aligner():
     return aligner
 
 
-def _align(aligner, query: str, target: str) -> tuple[float, int, int, int, float]:
+def _align(aligner, query: str, target: str) -> tuple[float, int, int, int, float, str]:
     """identity %, alignment length, first and last query base, score of the best local alignment.
 
     Positions where the reference has an ambiguous base (N or another IUPAC code) are left out of the identity."""
@@ -332,7 +332,8 @@ def _align(aligner, query: str, target: str) -> tuple[float, int, int, int, floa
         length += t1 - t0
         previous = (t1, q1)
     first, last = int(query_blocks[0][0]) + 1, int(query_blocks[-1][1])
-    return 100.0 * matches / max(length, 1), length, first, last, float(alignment.score)
+    segment = target[int(target_blocks[0][0]) : int(target_blocks[-1][1])]
+    return 100.0 * matches / max(length, 1), length, first, last, float(alignment.score), segment
 
 
 def search(sequence: str, collection: str, database_name: str, progress=None) -> Identification:
@@ -354,10 +355,11 @@ def search(sequence: str, collection: str, database_name: str, progress=None) ->
             codes = codes[first:last]
         target = "".join("ACGTN"[c] for c in codes)
         read = reverse_text if reverse else forward_text
-        identity, length, first, last, score = _align(aligner, read, target)
+        identity, length, first, last, score, segment = _align(aligner, read, target)
         title = db.names[index]
         hits.append(Hit(species=species_of(title, collection == "viral"), title=title, accession=db.accessions[index], identity=identity,
-                        coverage=100.0 * (last - first + 1) / len(read), evalue=0.0, bit_score=score, aligned=length))
+                        coverage=100.0 * (last - first + 1) / len(read), evalue=0.0, bit_score=score, aligned=length,
+                        segment=segment if not reverse else segment.translate(str.maketrans("ACGTN", "TGCAN"))[::-1]))
     hits.sort(key=lambda h: (-h.bit_score, -h.identity))
     result = Identification("", database_name, len(sequence), hits[:25])
     result.database_info = info_text(collection)

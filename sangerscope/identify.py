@@ -78,6 +78,7 @@ class Hit:
     bit_score: float
     aligned: int
     taxid: int = 0
+    segment: str = ""  # the part of the reference aligned with the read (searches on this computer)
 
     @property
     def url(self) -> str:

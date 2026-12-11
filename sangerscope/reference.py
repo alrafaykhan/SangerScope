@@ -79,7 +79,7 @@ class Reference:
                     reference.cdna_end = [p[1] for p in pairs]
             except ValueError:
                 pass
-        if " " in header and ("transl_table=" in header or "cds=" in header):
+        if " " in header:
             reference.description = header.split(" ", 1)[1].split(" | transl_table=")[0].strip()
         return reference
 

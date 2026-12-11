@@ -36,3 +36,5 @@ sent anywhere. The program contacts other servers only in these cases:
 - NCBI BLAST, only when the user searches viruses or any organism in "Identify organism": the
   trimmed sequence of that trace is sent, and the taxonomy IDs of the matches are looked up.
 - ClinVar and Franklin, only when the user clicks the link of a variant.
+- Everything else (known-variant checks, coverage, resistance mutations, primer design, CRISPR analysis,
+  the history of reports and the lab settings) runs and is stored on the computer only.

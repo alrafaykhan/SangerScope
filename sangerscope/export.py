@@ -269,9 +269,14 @@ def _pdf_trace(pdf, trace, centre_base: int, x: float, y: float, width: float, h
 
 
 def to_pdf_report(result: Result, fwd_name: str = "", rev_name: str = "", sample: str = "", analyst: str = "",
-                  variants: list | None = None) -> bytes:
-    """Printable PDF report. `variants` limits the report to a selection (default: all)."""
+                  variants: list | None = None, known: list | None = None, resistance: list | None = None) -> bytes:
+    """Printable PDF report. `variants` limits the report to a selection (default: all); `known` adds the
+    genotypes of known variants checked (sangerscope.coverage.check_known), `resistance` the resistance
+    associations found (sangerscope.resistance.annotate)."""
     from fpdf import FPDF
+
+    from .coverage import coverage
+    from .labsettings import pdf_header, pdf_signoff
 
     shown = result.variants if variants is None else variants
     hidden = len(result.variants) - len(shown)
@@ -282,8 +287,7 @@ def to_pdf_report(result: Result, fwd_name: str = "", rev_name: str = "", sample
     pdf.add_page()
     width = pdf.w - 30
 
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 9, "SangerScope report", new_x="LMARGIN", new_y="NEXT")
+    pdf_header(pdf, "SangerScope report")
     pdf.set_font("Helvetica", "", 9)
     details = [
         ("Sample", sample), ("Analyst", analyst), ("Reference", info["reference"]),
@@ -309,6 +313,49 @@ def to_pdf_report(result: Result, fwd_name: str = "", rev_name: str = "", sample
     for note in notes:
         pdf.set_fill_color(255, 246, 214)
         pdf.multi_cell(width, 5, _latin(note.replace("\n", " ")), fill=True, new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(1)
+
+    analysed = coverage(result)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "Analysed region", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 9)
+    pdf.multi_cell(width, 5, _latin(analysed.statement), new_x="LMARGIN", new_y="NEXT")
+    if analysed.segments:
+        pdf.set_font("Helvetica", "", 8.5)
+        for seg in analysed.segments:
+            pdf.cell(0, 4.6, _latin(f"  {seg.label} ({seg.first} to {seg.last}): {seg.analysed} of {seg.total} "
+                                    f"coding bases analysed" + (f", {seg.both} on both strands"
+                                                                if result.fwd_trace is not None and result.rev_trace is not None else "")),
+                     new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+
+    if known:
+        pdf.set_font("Helvetica", "B", 12)
+        pdf.cell(0, 8, f"Known variants checked ({len(known)})", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", "B", 8.5)
+        for title, w in (("Variant", 38), ("Result", 48), ("Details", width - 86)):
+            pdf.cell(w, 5.5, title, border="B")
+        pdf.ln()
+        for call in known:
+            pdf.set_font("Courier", "B", 8.5)
+            pdf.cell(38, 4.8, _latin(call.variant))
+            pdf.set_font("Helvetica", "B", 8.5)
+            pdf.cell(48, 4.8, _latin(call.label))
+            pdf.set_font("Helvetica", "", 8)
+            pdf.multi_cell(width - 86, 4.2, _latin(call.detail), new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(2)
+
+    if resistance:
+        pdf.set_font("Helvetica", "B", 12)
+        pdf.cell(0, 8, "Resistance-associated mutations", new_x="LMARGIN", new_y="NEXT")
+        for item in resistance:
+            pdf.set_fill_color(253, 240, 213)
+            pdf.set_font("Helvetica", "B", 9)
+            pdf.multi_cell(width, 5, _latin(f"{item.variant} {item.protein}: {item.drug} - {item.level}"), fill=True,
+                           new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", "", 8)
+            pdf.multi_cell(width, 4.2, _latin(f"{item.note} Source: {item.source}."), new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(1)
         pdf.ln(1)
 
     pdf.set_font("Helvetica", "B", 12)
@@ -377,4 +424,5 @@ def to_pdf_report(result: Result, fwd_name: str = "", rev_name: str = "", sample
         "Results require interpretation by an expert in the field. " + COPYRIGHT,
         new_x="LMARGIN", new_y="NEXT",
     )
+    pdf_signoff(pdf)
     return bytes(pdf.output())

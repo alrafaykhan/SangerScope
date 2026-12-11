@@ -91,8 +91,9 @@ def to_pdf(sample: Sample, analyst: str = "") -> bytes:
     pdf.add_page()
     width = pdf.w - 30
 
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 9, "SangerScope identification report", new_x="LMARGIN", new_y="NEXT")
+    from .labsettings import pdf_header, pdf_signoff
+
+    pdf_header(pdf, "SangerScope identification report")
     details = [
         ("Sample", sample.name), ("Analyst", analyst), ("Trace files", ", ".join(sample.files)),
         ("Sequence searched", query.description if query else ""),
@@ -176,4 +177,5 @@ def to_pdf(sample: Sample, analyst: str = "") -> bytes:
         "interpretation by a qualified expert, with the phenotype and, where needed, further tests. " + COPYRIGHT,
         new_x="LMARGIN", new_y="NEXT",
     )
+    pdf_signoff(pdf)
     return bytes(pdf.output())
