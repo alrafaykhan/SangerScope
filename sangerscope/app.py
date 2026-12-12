@@ -510,6 +510,25 @@ def advanced_settings(custom_reference: bool) -> Settings:
     return Settings(float(cutoff), int(gop), int(delins), int(first_number))
 
 
+def upload_key(name: str) -> str:
+    """Key of a file upload box; it changes when the box is emptied with "Remove all files"."""
+    return f"{name}_{st.session_state.get(name + '__version', 0)}"
+
+
+def _remove_uploads(names: tuple, results: tuple) -> None:
+    for name in names:
+        st.session_state[name + "__version"] = st.session_state.get(name + "__version", 0) + 1
+    for key in results:
+        st.session_state.pop(key, None)
+
+
+def remove_all_button(names: tuple, results: tuple, key: str) -> None:
+    """One click empties the upload boxes and clears the results of those files, so new files can be added."""
+    st.button("Remove all files", key=key, icon=":material/delete_sweep:", on_click=_remove_uploads,
+              args=(names, results), help="Removes every file from the upload box(es) and clears their results, "
+                                          "so that you can add other files and continue.")
+
+
 def trim_panel(label: str, key: str, data: bytes) -> tuple[int, int] | None:
     """Shows the raw trace with the trimming and returns the trim positions to use (None on error)."""
     try:
@@ -1247,8 +1266,10 @@ def identify_page() -> None:
     with st.container(border=True):
         card_title(1, "Trace files", "One or more .ab1 files, for example 16S rRNA, ITS, 28S or viral gene reads. "
                                      "Forward and reverse reads of a sample (…_F / …_R) are combined.")
-        files = st.file_uploader("Trace files", type=["ab1", "abi"], accept_multiple_files=True, key="identify_files",
-                                 label_visibility="collapsed")
+        files = st.file_uploader("Trace files", type=["ab1", "abi"], accept_multiple_files=True,
+                                 key=upload_key("identify_files"), label_visibility="collapsed")
+        if files:
+            remove_all_button(("identify_files",), ("identification",), "identify_remove_all")
     if not files:
         st.info("Add the trace file(s) of one sample, or of many samples at once, to identify the organism.")
         footer()
@@ -1490,7 +1511,10 @@ def batch_page() -> None:
             st.success(f"Using {reference.name.removesuffix('.fasta')} ({len(reference.sequence):,} bases)")
     with right, st.container(border=True):
         card_title(2, "Trace files", "Add the .ab1 files of all samples at once. All are compared with the same reference.")
-        files = st.file_uploader("Trace files", type=["ab1", "abi"], accept_multiple_files=True, key="batch_files", label_visibility="collapsed")
+        files = st.file_uploader("Trace files", type=["ab1", "abi"], accept_multiple_files=True,
+                                 key=upload_key("batch_files"), label_visibility="collapsed")
+        if files:
+            remove_all_button(("batch_files",), ("batch",), "batch_remove_all")
     if reference is None or not files:
         with steps:
             stepper(1 if reference is None else 2, BATCH_STEPS)
@@ -1718,9 +1742,11 @@ def crispr_page() -> None:
         card_title(1, "Traces and guide", "The trace of the unedited control and of one or more edited samples, read with "
                                           "the same primer, and the guide sequence.")
         c1, c2 = st.columns(2)
-        control_file = c1.file_uploader("Control (unedited) trace", type=["ab1", "abi"], key="crispr_control")
+        control_file = c1.file_uploader("Control (unedited) trace", type=["ab1", "abi"], key=upload_key("crispr_control"))
         edited_files = c2.file_uploader("Edited trace(s)", type=["ab1", "abi"], accept_multiple_files=True,
-                                        key="crispr_edited")
+                                        key=upload_key("crispr_edited"))
+        if control_file or edited_files:
+            remove_all_button(("crispr_control", "crispr_edited"), ("crispr",), "crispr_remove_all")
         guide = st.text_input("Guide sequence (protospacer, 5'→3', without the PAM)", key="crispr_guide",
                               placeholder="for example GAGTCCGAGCAGAAGAAGAA")
         with st.expander("Settings (the defaults suit SpCas9)"):
@@ -1962,8 +1988,11 @@ def main() -> None:
     with right, st.container(border=True):
         card_title(2, "Trace files", "The .ab1 files from the sequencer. One is enough; two confirm each other.")
         c1, c2 = st.columns(2)
-        fwd_file = c1.file_uploader("Forward trace", type=["ab1", "abi"], key="fwd")
-        rev_file = c2.file_uploader("Reverse trace", type=["ab1", "abi"], key="rev")
+        fwd_file = c1.file_uploader("Forward trace", type=["ab1", "abi"], key=upload_key("fwd"))
+        rev_file = c2.file_uploader("Reverse trace", type=["ab1", "abi"], key=upload_key("rev"))
+        if fwd_file or rev_file:
+            remove_all_button(("fwd", "rev"), ("result", "signature", "known_calls", "shown_variants"),
+                              "single_remove_all")
 
     have_traces = fwd_file is not None or rev_file is not None
     if reference is None or not have_traces:
