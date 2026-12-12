@@ -85,6 +85,14 @@ class Hit:
         return f"https://www.ncbi.nlm.nih.gov/nuccore/{self.accession}"
 
 
+MEANINGFUL_COVER = 50  # % of the read; below this an identity value says nothing about the organism
+
+
+def identity_text(hit) -> str:
+    """Identity for display: '—' when the match covers too little of the read to mean anything."""
+    return f"{hit.identity:.1f}%" if hit.coverage >= MEANINGFUL_COVER else "—"
+
+
 def aligned_bases(hit, query_length: int) -> str:
     """'15 of 203': the part of the read in the alignment, in bases."""
     if not query_length:
@@ -471,7 +479,7 @@ def only_viruses(hits: list[Hit]) -> list[Hit]:
 
 def interpret(result: Identification) -> None:
     """Plain-language summary of the best matches."""
-    hits = [h for h in result.hits if h.coverage >= 50]
+    hits = [h for h in result.hits if h.coverage >= MEANINGFUL_COVER]
     if not hits:
         result.level = "none"
         result.summary = "No sequence in the database matches most of the read."
@@ -480,7 +488,7 @@ def interpret(result: Identification) -> None:
             bases = round(best.coverage * result.query_length / 100)
             result.summary += (f" The best partial matches cover only {best.coverage:.0f}% of it (about {bases} of "
                                f"{result.query_length} bases); such short matches occur by chance and do not identify "
-                               "the organism, even at 100% identity. The read may not come from this gene or group of "
+                               "the organism, so no identity is given for them. The read may not come from this gene or group of "
                                "organisms: check the primer and the database chosen, or search “Any organism” at NCBI "
                                "BLAST.")
         return

@@ -256,7 +256,7 @@ def cmd_identify(args) -> int:
             print(f"Reference sequences: {result.database_info}")
         print("organism\tidentity\tquery_cover\taccession\tdescription")
         for h in result.hits[: args.top]:
-            print(f"{h.species}\t{h.identity:.1f}\t{h.coverage:.0f}\t{h.accession}\t{h.title}")
+            print(f"{h.species}\t{identify.identity_text(h).rstrip('%')}\t{h.coverage:.0f}\t{h.accession}\t{h.title}")
     if args.table:
         Path(args.table).parent.mkdir(parents=True, exist_ok=True)
         Path(args.table).write_text(idreport.to_tsv(samples), encoding="utf-8")

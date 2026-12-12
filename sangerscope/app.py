@@ -1213,11 +1213,13 @@ def identification_details(sample, key: str) -> None:
                    "Closely related species can share the same 16S sequence; a single read rarely separates strains.")
     if result.hits and result.level == "none":
         st.warning("**Only short chance matches.** The organisms below match just a small part of the read (see "
-                   "“Query cover” and “Aligned bases”). Identity is measured over that small part only, so even 100% "
-                   "means nothing here: these are not identifications.", icon=":material/report:")
+                   "“Query cover” and “Aligned bases”): these are not identifications.", icon=":material/report:")
+    if result.hits:
+        st.caption("Identity is measured over the aligned part of the read only, so it is shown (and meaningful) only "
+                   f"when the match covers at least {identify.MEANINGFUL_COVER}% of the read; shorter matches show “—”.")
     if result.hits:
         st.dataframe(pd.DataFrame([
-            {"Organism": h.species, "Identity": f"{h.identity:.1f}%", "Query cover": f"{h.coverage:.0f}%",
+            {"Organism": h.species, "Identity (aligned part)": identify.identity_text(h), "Query cover": f"{h.coverage:.0f}%",
              "Aligned bases": identify.aligned_bases(h, result.query_length)}
             | ({"E-value": f"{h.evalue:.1e}"} if result.url else {})
             | {"Accession": h.url, "Description": h.title}

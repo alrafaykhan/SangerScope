@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from . import COPYRIGHT, __version__
-from .identify import Identification, Query, aligned_bases
+from .identify import MEANINGFUL_COVER, Identification, Query, aligned_bases, identity_text
 
 LEVELS = {"species": "Species-level match", "genus": "Genus-level match", "low": "No close match",
           "none": "No match"}
@@ -150,8 +150,8 @@ def to_pdf(sample: Sample, analyst: str = "") -> bytes:
             pdf.set_font("Helvetica", "B", 8.5)
             if result.level == "none":
                 pdf.set_font("Helvetica", "B", 9)
-                pdf.multi_cell(width, 5, "Short chance matches only - not an identification (identity is measured over the "
-                                         "small aligned part of the read only):", new_x="LMARGIN", new_y="NEXT")
+                pdf.multi_cell(width, 5, "Short chance matches only - not an identification:", new_x="LMARGIN",
+                               new_y="NEXT")
             columns = [("Organism", 62), ("Identity", 16), ("Cover", 13), ("Aligned", 20), ("Accession", 24),
                        ("Description", width - 135)]
             for title, w in columns:
@@ -159,7 +159,7 @@ def to_pdf(sample: Sample, analyst: str = "") -> bytes:
             pdf.ln()
             pdf.set_font("Helvetica", "", 8)
             for hit in result.hits[:15]:
-                values = [hit.species, f"{hit.identity:.1f}%", f"{hit.coverage:.0f}%",
+                values = [hit.species, identity_text(hit), f"{hit.coverage:.0f}%",
                           aligned_bases(hit, result.query_length), hit.accession, hit.title]
                 for (title, w), value in zip(columns, values):
                     text = _latin(value)
@@ -178,8 +178,9 @@ def to_pdf(sample: Sample, analyst: str = "") -> bytes:
     pdf.set_font("Helvetica", "", 7.5)
     pdf.multi_cell(
         width, 3.8,
-        "Identity: percentage of identical bases in the alignment of the read with the reference sequence; cover: "
-        "part of the read in that alignment. For 16S rRNA, the common rule of thumb (CLSI MM18) is at least 99% "
+        "Identity: percentage of identical bases in the alignment of the read with the reference sequence, over the "
+        f"aligned part only; shown only when the alignment covers at least {MEANINGFUL_COVER}% of the read (shorter, chance "
+        "matches show '-'). Cover: part of the read in that alignment. For 16S rRNA, the common rule of thumb (CLSI MM18) is at least 99% "
         "identity for a species and at least 97% for a genus. Closely related species can share the same sequence of "
         "the gene sequenced, and a single gene rarely separates strains. The result is a guide and requires "
         "interpretation by a qualified expert, with the phenotype and, where needed, further tests. " + COPYRIGHT,
