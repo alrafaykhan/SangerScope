@@ -85,6 +85,13 @@ class Hit:
         return f"https://www.ncbi.nlm.nih.gov/nuccore/{self.accession}"
 
 
+def aligned_bases(hit, query_length: int) -> str:
+    """'15 of 203': the part of the read in the alignment, in bases."""
+    if not query_length:
+        return ""
+    return f"{round(hit.coverage * query_length / 100)} of {query_length}"
+
+
 @dataclass
 class Identification:
     rid: str
@@ -468,6 +475,14 @@ def interpret(result: Identification) -> None:
     if not hits:
         result.level = "none"
         result.summary = "No sequence in the database matches most of the read."
+        best = max(result.hits, key=lambda h: h.coverage, default=None)
+        if best is not None and result.query_length:
+            bases = round(best.coverage * result.query_length / 100)
+            result.summary += (f" The best partial matches cover only {best.coverage:.0f}% of it (about {bases} of "
+                               f"{result.query_length} bases); such short matches occur by chance and do not identify "
+                               "the organism, even at 100% identity. The read may not come from this gene or group of "
+                               "organisms: check the primer and the database chosen, or search “Any organism” at NCBI "
+                               "BLAST.")
         return
     top = max(hits, key=lambda h: (h.identity * h.coverage, h.bit_score))
     near = []

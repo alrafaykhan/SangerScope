@@ -232,3 +232,15 @@ def test_reference_set_can_be_updated(small_collection):
     assert localsearch.info("16s")["sequences"] == 32
     localsearch.build("16s", ["NR_9.1 Bacillus solus 16S ribosomal RNA"], [b"ACGT" * 100])
     assert localsearch.load("16s") is not first and localsearch.info("16s")["sequences"] == 1
+
+
+def test_short_chance_matches_are_not_reported_as_a_match(monkeypatch):
+    from sangerscope import idreport
+
+    result = run_fetch(monkeypatch, [("Leifsonia shinshuensis", "L. shinshuensis 16S", "NR_1.1", 16, 16, 32)],
+                       query_len=203)
+    assert result.level == "none"
+    assert "cover only 8%" in result.summary and "16 of 203" in identify.aligned_bases(result.hits[0], 203)
+    sample = idreport.Sample("s", query=identify.Query("A" * 203, "forward read: 203 bases", []), result=result)
+    row = idreport.rows([sample])[0]
+    assert row["result"] == "No match" and row["best_match"] == "" and row["identity"] == ""

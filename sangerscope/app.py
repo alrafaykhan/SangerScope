@@ -1185,7 +1185,7 @@ IDENTIFY_COLOUR = {"species": "#0f766e", "genus": "#b45309"}
 
 def identification_details(sample, key: str) -> None:
     """Result of one sample: warnings, conclusion, known look-alike group and the best matches."""
-    from sangerscope import idreport
+    from sangerscope import identify, idreport
 
     result, query = sample.result, sample.query
     for note in (query.notes if query else []):
@@ -1211,9 +1211,14 @@ def identification_details(sample, key: str) -> None:
     if result.database.startswith("Bacteria"):
         st.caption("16S rRNA rule of thumb (CLSI MM18): ≥99% identity supports the species, ≥97% the genus. "
                    "Closely related species can share the same 16S sequence; a single read rarely separates strains.")
+    if result.hits and result.level == "none":
+        st.warning("**Only short chance matches.** The organisms below match just a small part of the read (see "
+                   "“Query cover” and “Aligned bases”). Identity is measured over that small part only, so even 100% "
+                   "means nothing here: these are not identifications.", icon=":material/report:")
     if result.hits:
         st.dataframe(pd.DataFrame([
-            {"Organism": h.species, "Identity": f"{h.identity:.1f}%", "Query cover": f"{h.coverage:.0f}%"}
+            {"Organism": h.species, "Identity": f"{h.identity:.1f}%", "Query cover": f"{h.coverage:.0f}%",
+             "Aligned bases": identify.aligned_bases(h, result.query_length)}
             | ({"E-value": f"{h.evalue:.1e}"} if result.url else {})
             | {"Accession": h.url, "Description": h.title}
             for h in result.hits[:15]

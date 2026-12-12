@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from . import COPYRIGHT, __version__
-from .identify import Identification, Query
+from .identify import Identification, Query, aligned_bases
 
 LEVELS = {"species": "Species-level match", "genus": "Genus-level match", "low": "No close match",
           "none": "No match"}
@@ -74,7 +74,9 @@ def to_tsv(samples: list[Sample]) -> str:
 def _top(result: Identification | None):
     if not result or not result.hits:
         return None
-    usable = [h for h in result.hits if h.coverage >= 50] or result.hits
+    usable = [h for h in result.hits if h.coverage >= 50]
+    if not usable:  # only short chance matches: there is no best match to report
+        return None
     return max(usable, key=lambda h: (h.identity * h.coverage, h.bit_score))
 
 
@@ -146,13 +148,19 @@ def to_pdf(sample: Sample, analyst: str = "") -> bytes:
         pdf.ln(2)
         if result.hits:
             pdf.set_font("Helvetica", "B", 8.5)
-            columns = [("Organism", 70), ("Identity", 18), ("Cover", 15), ("Accession", 25), ("Description", width - 128)]
+            if result.level == "none":
+                pdf.set_font("Helvetica", "B", 9)
+                pdf.multi_cell(width, 5, "Short chance matches only - not an identification (identity is measured over the "
+                                         "small aligned part of the read only):", new_x="LMARGIN", new_y="NEXT")
+            columns = [("Organism", 62), ("Identity", 16), ("Cover", 13), ("Aligned", 20), ("Accession", 24),
+                       ("Description", width - 135)]
             for title, w in columns:
                 pdf.cell(w, 5.5, title, border="B")
             pdf.ln()
             pdf.set_font("Helvetica", "", 8)
             for hit in result.hits[:15]:
-                values = [hit.species, f"{hit.identity:.1f}%", f"{hit.coverage:.0f}%", hit.accession, hit.title]
+                values = [hit.species, f"{hit.identity:.1f}%", f"{hit.coverage:.0f}%",
+                          aligned_bases(hit, result.query_length), hit.accession, hit.title]
                 for (title, w), value in zip(columns, values):
                     text = _latin(value)
                     while pdf.get_string_width(text) > w - 1 and len(text) > 3:
