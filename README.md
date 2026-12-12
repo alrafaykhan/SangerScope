@@ -2,6 +2,7 @@
 
 SangerScope Ver 1.0.0
 ======================
+**Analyse Sanger sequencing traces: variants, organism identification and CRISPR editing.**<br>
 SangerScope is a free software for Sanger sequencing analysis in clinical environment.<br>
 It supports automatic detection of variants including SNVs and indel variants (homozygous and heterozygous).<br>
 Detected variants are provided in the form of HGVS (Human Genome Variation Society) nomenclature.

@@ -296,7 +296,7 @@ def hero() -> None:
     image = f'<img src="{uri}" alt="">' if uri else ""
     st.markdown(
         f'<div class="ss-hero">{image}<div><h1>SangerScope <span class="ss-by">by Rafay Khan</span></h1>'
-        f"<p>Find and name the variants in your Sanger sequencing traces</p></div></div>",
+        f"<p>Analyse Sanger sequencing traces: variants, organism identification and CRISPR editing</p></div></div>",
         unsafe_allow_html=True,
     )
 

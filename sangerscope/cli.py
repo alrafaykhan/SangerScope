@@ -402,7 +402,7 @@ def cmd_app(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="sangerscope", description="Sanger sequencing variant analysis")
+    parser = argparse.ArgumentParser(prog="sangerscope", description="Analyse Sanger sequencing traces: variants, organism identification and CRISPR editing")
     parser.add_argument("--version", action="version", version=f"SangerScope {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 

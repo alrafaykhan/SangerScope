@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sangerscope"
 version = "1.0.0"
-description = "Sanger sequencing variant analysis with HGVS nomenclature"
+description = "Analyse Sanger sequencing traces: variants, organism identification and CRISPR editing"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
