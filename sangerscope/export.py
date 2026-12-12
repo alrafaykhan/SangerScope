@@ -395,7 +395,8 @@ def to_pdf_report(result: Result, fwd_name: str = "", rev_name: str = "", sample
             ("Forward", result.fwd_trace, v.fwd_trace_index, v.fwd_trace_char),
             ("Reverse", result.rev_trace, v.rev_trace_index, v.rev_trace_char),
         ):
-            if trace is None or char in ("", GAP) or not (1 <= index <= trace.sequence_length):
+            # a deletion has no base of its own in the read; its picture is centred on the junction it leaves
+            if trace is None or char == "" or not (1 <= index <= trace.sequence_length):
                 continue
             if pdf.get_y() > pdf.h - 45:
                 pdf.add_page()

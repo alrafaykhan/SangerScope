@@ -57,13 +57,16 @@ class Coverage:
     coding_both: int = 0
     segments: list[Segment] = field(default_factory=list)   # coding parts touched by the analysed region
     variants: int = 0
+    weak: int = 0                 # single weak bases (below Q20) inside the analysed stretches
 
     @property
     def statement(self) -> str:
         if not self.ranges:
             return "No part of the reference was read with good quality."
         regions = ", ".join(f"{a} to {b}" for a, b, _ in self.ranges)
-        text = f"Analysed with good quality (Q{GOOD_QUALITY} or higher): {regions} ({self.analysed:,} bases)."
+        weak = (f"; {self.weak} single base{'s' if self.weak != 1 else ''} inside below Q{GOOD_QUALITY}"
+                if self.weak else "")
+        text = f"Analysed with good quality (Q{GOOD_QUALITY} or higher): {regions} ({self.analysed:,} bases{weak})."
         if self.coding_total:
             text += (f" Coding bases analysed: {self.coding_analysed:,} of {self.coding_total:,} in the transcript "
                      f"({100 * self.coding_analysed / self.coding_total:.0f}%).")
@@ -76,20 +79,50 @@ class Coverage:
         return text
 
 
-def _runs(points: list, flags: list[bool]) -> list[tuple[str, str, int]]:
-    runs, start, previous = [], None, None
-    for point, ok in zip(points, flags):
-        if ok and start is not None and previous is not None and point.g_index == previous.g_index + 1:
-            previous = point
+BRIDGE = 5  # up to this many weak bases inside a well-read stretch do not split it
+
+
+def _deletions_read(points: list, chars: list[str], flags: list[bool]) -> list[bool]:
+    """A deletion seen in a read is a result, not a gap in the data: count its positions as analysed when the read
+    is good on both sides of it."""
+    out = list(flags)
+    k = 0
+    while k < len(points):
+        if chars[k] != GAP:
+            k += 1
             continue
-        if start is not None:
-            runs.append((start.c_index, previous.c_index, previous.g_index - start.g_index + 1))
-            start = previous = None
+        end = k
+        while end < len(points) and chars[end] == GAP:
+            end += 1
+        if k > 0 and end < len(points) and flags[k - 1] and flags[end]:
+            for j in range(k, end):
+                out[j] = True
+        k = end
+    return out
+
+
+def _runs(points: list, flags: list[bool], bridge: int = BRIDGE) -> tuple[list[tuple[str, str, int]], int]:
+    """Analysed stretches as (first c., last c., length), joining stretches separated by at most `bridge` weak
+    positions; also the number of weak positions joined in this way."""
+    runs, weak = [], 0
+    start = last = None
+    gap = 0
+    for point, ok in zip(points, flags):
         if ok:
-            start = previous = point
+            if start is not None and gap and point.g_index - last.g_index - 1 <= bridge:
+                weak += point.g_index - last.g_index - 1
+            elif start is not None and (gap or point.g_index != last.g_index + 1):
+                runs.append((start.c_index, last.c_index, last.g_index - start.g_index + 1))
+                start = None
+            if start is None:
+                start = point
+            last = point
+            gap = 0
+        elif start is not None:
+            gap += 1
     if start is not None:
-        runs.append((start.c_index, previous.c_index, previous.g_index - start.g_index + 1))
-    return runs
+        runs.append((start.c_index, last.c_index, last.g_index - start.g_index + 1))
+    return runs, weak
 
 
 def coverage(result) -> Coverage:
@@ -98,11 +131,16 @@ def coverage(result) -> Coverage:
     fwd_q, rev_q = _has_quality(result.fwd_trace), _has_quality(result.rev_trace)
     fwd = [result.fwd_trace is not None and _good(p.fwd_char, p.fwd_quality, fwd_q) for p in points]
     rev = [result.rev_trace is not None and _good(p.rev_char, p.rev_quality, rev_q) for p in points]
+    if result.fwd_trace is not None:
+        fwd = _deletions_read(points, [p.fwd_char for p in points], fwd)
+    if result.rev_trace is not None:
+        rev = _deletions_read(points, [p.rev_char for p in points], rev)
     either = [a or b for a, b in zip(fwd, rev)]
     both = [a and b for a, b in zip(fwd, rev)]
-    out = Coverage(ranges=_runs(points, either), analysed=sum(either), variants=len(result.variants))
+    ranges, weak = _runs(points, either)
+    out = Coverage(ranges=ranges, analysed=sum(either), variants=len(result.variants), weak=weak)
     if result.fwd_trace is not None and result.rev_trace is not None:
-        out.both_ranges = _runs(points, both)
+        out.both_ranges = _runs(points, both)[0]
     reference = result.reference
     if reference.cdna_start and reference.cdna_end:
         by_g = {p.g_index: (a, b) for p, a, b in zip(points, either, both)}

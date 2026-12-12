@@ -285,3 +285,21 @@ def test_cli_crispr_and_primers(site, tmp_path, capsys):
                  "--out", str(tmp_path / "t.tsv")]) == 0
     assert "editing efficiency" in capsys.readouterr().err
     assert (tmp_path / "t.tsv").read_text().splitlines()[1].startswith("e.ab1\t")
+
+
+def test_distant_variants_are_not_combined_and_deletions_count_as_read(synthetic):
+    seq = synthetic.sequence
+    snv, deletion = EXON1 + 40, EXON1 + 160
+    result = _analyse(synthetic, [Edit(snv, snv + 1, _other(seq[snv])), Edit(deletion, deletion + 3, "")])
+    assert len(result.variants) == 2
+    assert all(not v.combined_expression for v in result.variants)  # 120 bases apart: two separate variants
+    summary = cov.coverage(result)
+    assert len(summary.ranges) == 1  # the deleted bases do not split the analysed region
+    assert summary.segments[0].analysed == 211
+
+
+def test_adjacent_homozygous_variants_are_still_combined(synthetic):
+    seq = synthetic.sequence
+    pos = EXON1 + 100
+    result = _analyse(synthetic, [Edit(pos, pos + 1, _other(seq[pos])), Edit(pos + 1, pos + 2, _other(seq[pos + 1]))])
+    assert any("delins" in v.combined_expression for v in result.variants)

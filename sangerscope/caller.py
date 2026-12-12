@@ -306,7 +306,14 @@ class VariantCaller:
         """Annotate adjacent variants with the single delins expression they amount to."""
         ret = variants.copy()
         group = VariantSet()
-        array = list(variants)
+
+        def start(v) -> int:
+            if isinstance(v, Indel) and v.equiv_expressions:
+                return min(e.g_index1 for e in v.equiv_expressions)
+            return v.g_index
+
+        # neighbours by position on the reference (the display order lists indels before SNVs)
+        array = sorted(variants, key=start)
         building = False
         connected = False
         skip = False
