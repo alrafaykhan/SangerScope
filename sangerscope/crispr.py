@@ -273,7 +273,7 @@ def to_pdf(name: str, control_name: str, result: Result, analyst: str = "") -> b
     pdf.line(15, top + chart_h, 15 + width, top + chart_h)
     for k, (size, share) in enumerate(zip(result.sizes, result.fractions)):
         h = chart_h * share / peak
-        pdf.set_fill_color(*((100, 116, 139) if size == 0 else (15, 118, 110)))
+        pdf.set_fill_color(*((100, 116, 139) if size == 0 else (29, 78, 216)))
         pdf.rect(15 + k * bar_w + 0.6, top + chart_h - h, bar_w - 1.2, h, style="F")
         pdf.set_font("Helvetica", "", 6.5)
         pdf.set_xy(15 + k * bar_w, top + chart_h + 0.5)

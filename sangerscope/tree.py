@@ -109,7 +109,7 @@ def figure(data: TreeData):
     fig.add_trace(go.Scatter(
         x=[depths[leaf] * 100 for leaf in leaves], y=[y[leaf] for leaf in leaves], mode="markers+text",
         text=[f"  <b>{n}</b>" if s else f"  <i>{n}</i>" for n, s in zip(names, sample)], textposition="middle right",
-        marker=dict(size=[11 if s else 7 for s in sample], color=["#dc2626" if s else "#0f766e" for s in sample]),
+        marker=dict(size=[11 if s else 7 for s in sample], color=["#dc2626" if s else "#1d4ed8" for s in sample]),
         hovertext=[f"{n}: {depths[leaf] * 100:.2f}% from the root" for n, leaf in zip(names, leaves)],
         hoverinfo="text", showlegend=False,
     ))

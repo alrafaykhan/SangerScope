@@ -2,10 +2,10 @@
 # "sangerscope app" passes the same settings itself.
 [theme]
 base = "light"
-primaryColor = "#0f766e"
-backgroundColor = "#f3f7f6"
-secondaryBackgroundColor = "#e6eeec"
-textColor = "#10302c"
+primaryColor = "#1d4ed8"
+backgroundColor = "#f4f7fc"
+secondaryBackgroundColor = "#e6edf8"
+textColor = "#13213d"
 
 [client]
 toolbarMode = "minimal"

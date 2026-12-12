@@ -182,7 +182,7 @@ def trace_figure(
         xaxis=dict(
             range=list(x_range) if x_range else [lo, hi - 1], showgrid=False, zeroline=False, showticklabels=False,
             # a small picture of the whole trace under the plot; drag its window to move along the trace
-            rangeslider=dict(visible=True, thickness=0.12, bgcolor="#f3f5f5", range=[lo, hi - 1]) if overview else None,
+            rangeslider=dict(visible=True, thickness=0.12, bgcolor="#f3f5f9", range=[lo, hi - 1]) if overview else None,
         ),
         yaxis=dict(range=[-(len(rows) + 0.3) * row_gap, top * 1.05], gridcolor=GRID, zeroline=False,
                    tickfont=dict(color="#777777", size=10), fixedrange=True),
@@ -246,37 +246,37 @@ CSS = """
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] {display: none;}
 .block-container {padding-top: 1.6rem; max-width: 1280px;}
 .ss-hero {display: flex; align-items: center; gap: 18px; padding: 20px 26px; border-radius: 18px;
-  background: linear-gradient(120deg, #0f766e 0%, #155e75 55%, #1e3a8a 100%); color: #ffffff; margin-bottom: 14px;}
+  background: linear-gradient(120deg, #0b2559 0%, #1e40af 55%, #2563eb 100%); color: #ffffff; margin-bottom: 14px;}
 .ss-hero img {width: 62px; height: 62px; border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.25);}
 .ss-hero h1 {font-size: 30px; line-height: 1.1; margin: 0; padding: 0; color: #ffffff; letter-spacing: .2px;}
-.ss-hero .ss-by {font-size: 13px; font-weight: 400; color: #d7f3ef; letter-spacing: 0; margin-left: 6px;}
-.ss-hero p {margin: 4px 0 0; font-size: 15px; color: #d7f3ef;}
+.ss-hero .ss-by {font-size: 13px; font-weight: 400; color: #dbe6ff; letter-spacing: 0; margin-left: 6px;}
+.ss-hero p {margin: 4px 0 0; font-size: 15px; color: #dbe6ff;}
 .ss-steps {display: flex; gap: 10px; margin: 0 0 14px; flex-wrap: wrap;}
 .ss-step {flex: 1 1 200px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px;
-  background: #ffffff; border: 1px solid #dbe5e3; color: #51615e; font-size: 14px;}
+  background: #ffffff; border: 1px solid #dbe3f0; color: #4f5d76; font-size: 14px;}
 .ss-step b {display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
-  border-radius: 50%; background: #e3ecea; color: #51615e; font-size: 13px; flex: none;}
-.ss-step.done {border-color: #99d8cf; color: #0f3d38;}
-.ss-step.done b {background: #0f766e; color: #ffffff;}
-.ss-step.now {border-color: #0f766e; box-shadow: 0 0 0 2px rgba(15,118,110,.15); color: #0f3d38; font-weight: 600;}
-.ss-step.now b {background: #ffffff; color: #0f766e; border: 2px solid #0f766e;}
-.ss-card-title {display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 650; color: #10302c; margin: 0 0 2px;}
+  border-radius: 50%; background: #e3eaf5; color: #4f5d76; font-size: 13px; flex: none;}
+.ss-step.done {border-color: #a8c1f7; color: #14295e;}
+.ss-step.done b {background: #1d4ed8; color: #ffffff;}
+.ss-step.now {border-color: #1d4ed8; box-shadow: 0 0 0 2px rgba(29,78,216,.15); color: #14295e; font-weight: 600;}
+.ss-step.now b {background: #ffffff; color: #1d4ed8; border: 2px solid #1d4ed8;}
+.ss-card-title {display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 650; color: #13213d; margin: 0 0 2px;}
 .ss-card-title b {display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
-  border-radius: 50%; background: #0f766e; color: #ffffff; font-size: 14px;}
-.ss-hint {color: #5b6b68; font-size: 14px; margin: 0 0 8px;}
+  border-radius: 50%; background: #1d4ed8; color: #ffffff; font-size: 14px;}
+.ss-hint {color: #59677f; font-size: 14px; margin: 0 0 8px;}
 .ss-tiles {display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0 14px;}
-.ss-tile {flex: 1 1 150px; background: #ffffff; border: 1px solid #dbe5e3; border-radius: 14px; padding: 12px 16px;}
-.ss-tile .n {font-size: 28px; font-weight: 700; color: #0f3d38; line-height: 1.1;}
-.ss-tile .l {font-size: 13px; color: #5b6b68;}
-.ss-variant {background: #ffffff; border: 1px solid #dbe5e3; border-left: 6px solid #0f766e; border-radius: 12px;
+.ss-tile {flex: 1 1 150px; background: #ffffff; border: 1px solid #dbe3f0; border-radius: 14px; padding: 12px 16px;}
+.ss-tile .n {font-size: 28px; font-weight: 700; color: #14295e; line-height: 1.1;}
+.ss-tile .l {font-size: 13px; color: #59677f;}
+.ss-variant {background: #ffffff; border: 1px solid #dbe3f0; border-left: 6px solid #1d4ed8; border-radius: 12px;
   padding: 12px 16px; margin: 6px 0 8px;}
-.ss-variant .name {font-size: 20px; font-weight: 700; color: #10302c; font-family: ui-monospace, Menlo, Consolas, monospace;}
-.ss-variant .sub {color: #42524f; font-size: 14px; margin-top: 2px;}
+.ss-variant .name {font-size: 20px; font-weight: 700; color: #13213d; font-family: ui-monospace, Menlo, Consolas, monospace;}
+.ss-variant .sub {color: #43516a; font-size: 14px; margin-top: 2px;}
 .ss-chip {display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
-  background: #e6f4f1; color: #0f5c55; margin-right: 6px;}
+  background: #e4ecff; color: #1e3a8a; margin-right: 6px;}
 .ss-chip.het {background: #fdf0d5; color: #7a4b00;}
 .ss-chip.one {background: #eceff3; color: #3d4a5c;}
-.ss-foot {color: #6b7a77; font-size: 12px; margin-top: 26px; text-align: center;}
+.ss-foot {color: #6a7790; font-size: 12px; margin-top: 26px; text-align: center;}
 div[data-testid="stFileUploader"] section {border-radius: 12px;}
 </style>
 """
@@ -1086,7 +1086,7 @@ def franklin_html(variant, reference) -> str:
     with st.spinner("Looking up the genome position at NCBI…"):
         positions, problem = genome_positions(variant.transcript_hgvs, kind, g1, g2, seq, reference)
     if "hg19" not in positions:
-        return f' &nbsp;·&nbsp; <span style="color:#6b7a77">Franklin link not available: {problem or "no hg19 position"}</span>'
+        return f' &nbsp;·&nbsp; <span style="color:#6a7790">Franklin link not available: {problem or "no hg19 position"}</span>'
     out = (f' &nbsp;·&nbsp; <a href="{links.franklin_url(*positions["hg19"])}" target="_blank">'
            "Open this variant in Franklin ↗</a>")
     where = []
@@ -1116,7 +1116,7 @@ def show_variant(result: Result, variant) -> None:
     also = variant.to_dict()["equivalent_expressions"]
     st.markdown(
         f'<div class="ss-variant"><div class="name">{variant.hgvs}'
-        + (f' <span style="font-size:14px;font-weight:500;color:#5b6b68">· {variant.exon_intron}</span>' if variant.exon_intron else "")
+        + (f' <span style="font-size:14px;font-weight:500;color:#59677f">· {variant.exon_intron}</span>' if variant.exon_intron else "")
         + '</div>'
         f'<div class="sub">Protein effect: <b>{variant.protein}</b>'
         + (f" · {variant.consequence}" if variant.consequence else "") + "</div>"
@@ -1180,7 +1180,7 @@ def show_variant(result: Result, variant) -> None:
 # ----------------------------------------------------------------------------- page
 
 
-IDENTIFY_COLOUR = {"species": "#0f766e", "genus": "#b45309"}
+IDENTIFY_COLOUR = {"species": "#1d4ed8", "genus": "#b45309"}
 
 
 def identification_details(sample, key: str) -> None:
@@ -1819,7 +1819,7 @@ def crispr_page() -> None:
             )
             bars = go.Figure(go.Bar(
                 x=result.sizes, y=[100 * f for f in result.fractions],
-                marker_color=["#64748b" if sz == 0 else "#0f766e" for sz in result.sizes],
+                marker_color=["#64748b" if sz == 0 else "#1d4ed8" for sz in result.sizes],
                 text=[f"{100 * f:.0f}%" if f >= 0.01 else "" for f in result.fractions], textposition="outside",
                 hovertemplate="%{x:+d}: %{y:.1f}%<extra></extra>",
             ))
@@ -1834,7 +1834,7 @@ def crispr_page() -> None:
             aberrant.add_trace(go.Scatter(x=positions, y=[100 * v for v in result.aberrant_control], name="Control",
                                           line=dict(color="#64748b", width=1)))
             aberrant.add_trace(go.Scatter(x=positions, y=[100 * v for v in result.aberrant_edited], name="Edited",
-                                          line=dict(color="#0f766e", width=1.5)))
+                                          line=dict(color="#1d4ed8", width=1.5)))
             aberrant.add_vline(x=result.cut + 0.5, line_dash="dash", line_color="#dc2626",
                                annotation_text="cut", annotation_position="top")
             aberrant.update_layout(height=260, margin=dict(l=10, r=10, t=20, b=40), xaxis_title="Base of the read",

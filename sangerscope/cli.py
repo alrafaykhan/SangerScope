@@ -386,10 +386,10 @@ def cmd_app(args) -> int:
         "--server.fileWatcherType", "none",
         "--client.toolbarMode", "minimal",
         "--theme.base", "light",
-        "--theme.primaryColor", "#0f766e",
-        "--theme.backgroundColor", "#f3f7f6",
-        "--theme.secondaryBackgroundColor", "#e6eeec",
-        "--theme.textColor", "#10302c",
+        "--theme.primaryColor", "#1d4ed8",
+        "--theme.backgroundColor", "#f4f7fc",
+        "--theme.secondaryBackgroundColor", "#e6edf8",
+        "--theme.textColor", "#13213d",
     ]
     print(f"SangerScope is starting at {url}")
     print("Keep this window open while you use it; close it (or press Ctrl+C) to stop.")
