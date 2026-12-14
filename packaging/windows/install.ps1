@@ -35,8 +35,17 @@ if (Test-Path $InstallDir) {
     }
 }
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
+# Unpack into an empty folder first and then move the files into place. (The "overwrite" form of
+# ExtractToDirectory exists only in PowerShell 7, not in the Windows PowerShell 5.1 built into Windows.)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $InstallDir, $true)
+$staging = Join-Path $env:TEMP ("SangerScope-install-" + [guid]::NewGuid().ToString("N"))
+[System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $staging)
+foreach ($item in Get-ChildItem -LiteralPath $staging -Force) {
+    $destination = Join-Path $InstallDir $item.Name
+    if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
+    Move-Item -LiteralPath $item.FullName -Destination $destination
+}
+Remove-Item -LiteralPath $staging -Recurse -Force
 if ($temp) { Remove-Item $temp -Force }
 
 $launcher = Join-Path $InstallDir "SangerScope.bat"

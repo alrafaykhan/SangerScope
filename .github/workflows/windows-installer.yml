@@ -81,10 +81,14 @@ jobs:
           if (-not $ok) { throw "the browser interface did not start" }
 
       - name: Install the portable package with install.ps1 and start it
-        shell: pwsh
+        # Windows PowerShell 5.1, the version built into Windows that users paste the install line into
+        shell: powershell
         run: |
           $zip = (Get-ChildItem build\windows\SangerScope-*-portable.zip | Select-Object -First 1).FullName
           "{0:N0} MB" -f ((Get-Item $zip).Length / 1MB)
+          $PSVersionTable.PSVersion
+          ./packaging/windows/install.ps1 -ZipPath $zip -InstallDir C:\PortableTest
+          # a second run is an update over an existing installation
           ./packaging/windows/install.ps1 -ZipPath $zip -InstallDir C:\PortableTest
           if (-not (Test-Path C:\PortableTest\SangerScope.bat)) { throw "launcher missing" }
           $desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "SangerScope.lnk"
