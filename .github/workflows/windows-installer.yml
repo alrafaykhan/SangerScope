@@ -17,6 +17,11 @@ on:
 permissions:
   contents: write
 
+# only the newest build publishes: an older build still running is cancelled when a newer one starts
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
