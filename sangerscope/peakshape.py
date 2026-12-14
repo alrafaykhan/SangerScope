@@ -13,8 +13,9 @@ that. A real heterozygous position shows:
 5. a second colour that is not simply bleed-through (pull-up) of the main
    colour, which shows up as the same small signal under the other peaks of
    that dye nearby;
-6. a main peak reduced to roughly half of nearby single peaks, because each
-   allele contributes about half of the signal (the PolyPhred criterion).
+6. a main peak reduced by the share of the signal that the second allele
+   takes: to roughly half of nearby single peaks for a 50% heterozygote (the
+   PolyPhred criterion), less for a low-level (for example mosaic) variant.
 
 Each check gives a plain-language reason when it fails. The thresholds are
 deliberately tolerant, because real heterozygous peaks vary with sequence
@@ -32,7 +33,7 @@ MIN_SNR = 3.0  # second peak height / background of that colour nearby
 WIDTH_RATIO = (0.5, 2.2)  # second / main peak width at half height
 MAX_ASYMMETRY = 2.5  # longer half-width / shorter half-width of the second peak
 PULLUP_SHARE = 0.6  # same-colour signal under other peaks, relative to this one
-UNREDUCED_MAIN = 0.85  # main peak / nearby single peaks above this looks unreduced
+REDUCTION_TOLERANCE = 0.4  # main peak / nearby single peaks may exceed the expected reduction by this much
 NEIGHBOURS = 15  # bases on each side used for comparisons
 
 
@@ -186,13 +187,16 @@ def assess_double_peak(trace, i: int) -> PeakShape | None:
         shape._add(FAIL, f"the same {second_base} signal appears under the other {main_base} peaks nearby "
                          f"(colour bleed-through, not a second allele)")
 
-    # 6. the main peak should be reduced compared with nearby single peaks
+    # 6. the main peak should be reduced by the share of the signal that the second allele takes: to about half
+    #    of nearby single peaks for a 50% heterozygote, but only to about 76% for a variant carrying 24% of the
+    #    signal (a mosaic or low-level variant). Peak heights vary along a trace, hence the tolerance.
     typical = _median([h for top, h, s_val in neighbours if s_val < 0.25 * h or top == second_base])
     if typical:
         shape.main_to_neighbours = main_h / typical
-        if shape.main_to_neighbours > UNREDUCED_MAIN and shape.second_to_main < 0.6:
-            shape._add(DOUBT, f"the main {main_base} peak is not reduced as expected for a heterozygote "
-                              f"({shape.main_to_neighbours:.0%} of nearby single peaks)")
+        expected = 1 - shape.second_to_main / (1 + shape.second_to_main)
+        if shape.main_to_neighbours > expected + REDUCTION_TOLERANCE:
+            shape._add(DOUBT, f"the main {main_base} peak is not reduced as expected for a second allele of this size "
+                              f"({shape.main_to_neighbours:.0%} of nearby single peaks, about {expected:.0%} expected)")
     return shape
 
 
