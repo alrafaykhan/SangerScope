@@ -628,7 +628,17 @@ def _search_matches(values, text: str) -> list:
     return [v for v in values if not text or text in str(v).lower()]
 
 
-FILTER_SKIP = {"Variant", "Protein effect", "Can also be written as"}  # nearly unique per row: not filtered
+FILTER_SKIP = {"Variant", "Protein effect", "Can also be written as", "ACMG points"}  # nearly unique per row: not filtered
+
+
+def acmg_parts(label: str) -> tuple[str, object]:
+    """("Likely pathogenic", 6) from "Likely pathogenic (6)": the class is filtered, the points are shown beside it."""
+    import re
+
+    match = re.match(r"^(.*?) \((-?\d+)\)$", label or "")
+    if not match:
+        return (label or "—"), ""
+    return match.group(1), int(match.group(2))
 
 
 def table_filters(table: pd.DataFrame, key: str) -> pd.Series:
@@ -951,7 +961,8 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
                         "Zygosity": ZYGOSITY.get(v.zygosity, v.zygosity),
                         "Signal quality": QUALITY[v.quality],
                         "Peak shape": PEAK_SHAPE.get(v.peak_shape, ""),
-                        **({"ACMG (automated)": v.acmg.label if v.acmg else "—",
+                        **({"ACMG (automated)": v.acmg.classification if v.acmg else "—",
+                            "ACMG points": v.acmg.points if v.acmg else "",
                             "ClinVar": (v.acmg.clinvar if v.acmg else "") or "—"}
                            if any(x.acmg for x in variants) else {}),
                         "Found in": FOUND_IN.get(v.detected_in, v.detected_in),
@@ -1697,7 +1708,8 @@ def batch_page() -> None:
                                 "Variant": r["variant"], "Protein effect": r["protein"],
                                 "Effect type": r["consequence"], "Zygosity": ZYGOSITY.get(r["zygosity"], r["zygosity"]),
                                 "Signal quality": QUALITY[r["quality"]], "Peak shape": PEAK_SHAPE.get(r["peak_shape"], ""),
-                                **({"ACMG (automated)": r["acmg_automated"] or "—", "ClinVar": r["clinvar"] or "—"}
+                                **({"ACMG (automated)": acmg_parts(r["acmg_automated"])[0],
+                                    "ACMG points": acmg_parts(r["acmg_automated"])[1], "ClinVar": r["clinvar"] or "—"}
                                    if any(x["acmg_automated"] for x in listed) else {}),
                                 "Found in": FOUND_IN.get(r["detected_in"], r["detected_in"]),
                                 **({"Resistance": r.get("resistance") or "—"} if any(x.get("resistance") for x in listed) else {}),
