@@ -402,7 +402,8 @@ def windows_shortcut(quiet: bool = False) -> int:
     )
     try:
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], check=True,
-                       capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=60)
+                       stdin=subprocess.DEVNULL, capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=60)
     except (OSError, subprocess.SubprocessError) as ex:
         if not quiet:
             print(f"The shortcut could not be created: {ex}", file=sys.stderr)
@@ -428,10 +429,42 @@ def cmd_shortcut(args) -> int:
     return windows_shortcut()
 
 
+def _windowless() -> bool:
+    """True when started without a console window (pythonw.exe, as the Windows shortcuts do)."""
+    return sys.stdout is None or sys.stderr is None or Path(sys.executable).name.lower() == "pythonw.exe"
+
+
 def cmd_app(args) -> int:
+    log = None
+    if _windowless():
+        # Without a window, nothing would be seen: messages and any error go to a log file instead.
+        from .labsettings import home_dir
+
+        try:
+            home_dir().mkdir(parents=True, exist_ok=True)
+            log = open(home_dir() / "sangerscope.log", "w", encoding="utf-8", buffering=1)
+        except OSError:
+            log = open(os.devnull, "w")
+        sys.stdout = sys.stderr = log
+    try:
+        return _run_app(args, log)
+    except Exception:
+        if log is None:
+            raise
+        import traceback
+
+        log.write("SangerScope could not start:\n" + traceback.format_exc())
+        return 1
+    finally:
+        if log is not None:
+            log.close()
+
+
+def _run_app(args, log) -> int:
     app = Path(__file__).resolve().parent / "app.py"
     port = args.port or _free_port(8501)
     url = f"http://{'localhost' if args.address in ('localhost', '127.0.0.1', '0.0.0.0') else args.address}:{port}"
+    print(f"SangerScope {__version__} is starting at {url} (Python: {sys.executable}, folder: {os.getcwd()})")
     command = [
         sys.executable, "-m", "streamlit", "run", str(app),
         "--server.port", str(port),
@@ -447,7 +480,7 @@ def cmd_app(args) -> int:
         "--theme.textColor", "#10302c",
     ]
     if args.create_shortcut and os.name == "nt" and not _shortcut_points_here():
-        windows_shortcut(quiet=True)
+        print("creating the desktop shortcut:", "done" if windows_shortcut(quiet=True) == 0 else "failed")
     env = dict(os.environ)
     marker = None
     if args.exit_when_closed:
@@ -456,18 +489,7 @@ def cmd_app(args) -> int:
         env["SANGERSCOPE_EXIT_WHEN_CLOSED"] = "1"
         marker = os.path.join(tempfile.gettempdir(), f"sangerscope-{os.getpid()}-{port}.started")
         env["SANGERSCOPE_LIFETIME_MARKER"] = marker
-    windowless = sys.stdout is None or sys.executable.lower().endswith("pythonw.exe")
-    if windowless:
-        # started without a window (pythonw): messages go to a log file instead
-        from .labsettings import home_dir
-
-        home_dir().mkdir(parents=True, exist_ok=True)
-        log = open(home_dir() / "sangerscope.log", "w", encoding="utf-8")
-        log.write(f"SangerScope {__version__} starting at {url}\n")
-        log.flush()
-    else:
-        log = None
-        print(f"SangerScope is starting at {url}")
+    if log is None:
         if args.exit_when_closed:
             print("It stops by itself about a minute after its last browser tab is closed (or press Ctrl+C).")
         else:
@@ -475,17 +497,19 @@ def cmd_app(args) -> int:
     if not args.no_browser:
         _open_browser_when_ready(url)
     try:
-        process = subprocess.Popen(command, env=env, stdout=log, stderr=log)
+        # stdin is given explicitly: a program started without a window has no valid console handles to pass on
+        process = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if log is not None else 0)
         if marker:
             from .lifetime import first_page_guard
 
             first_page_guard(process, marker)
-        return process.wait()
+        code = process.wait()
+        print(f"SangerScope stopped (exit code {code}).")
+        return code
     except KeyboardInterrupt:
         return 0
     finally:
-        if log:
-            log.close()
         if marker and os.path.exists(marker):
             os.remove(marker)
 

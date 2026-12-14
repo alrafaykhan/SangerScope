@@ -132,6 +132,15 @@ jobs:
           $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "SangerScope.lnk"))
           "shortcut: $($lnk.TargetPath) $($lnk.Arguments) | in $($lnk.WorkingDirectory) | icon $($lnk.IconLocation)"
           if ($lnk.TargetPath -ne "C:\Unzipped\files\python\pythonw.exe" -or $lnk.IconLocation -notlike "*SangerScope.ico*") { throw "wrong shortcut" }
+          # double-click on "Start SangerScope.bat", as Explorer does it: SangerScope must answer in the browser port
+          $log = Join-Path $env:USERPROFILE ".sangerscope\sangerscope.log"
+          Remove-Item $log -ErrorAction SilentlyContinue
+          Start-Process cmd.exe -ArgumentList '/c', '"C:\Unzipped\Start SangerScope.bat"' -WorkingDirectory C:\ 
+          $ok = $false
+          foreach ($i in 1..45) { Start-Sleep 2; try { if ((Invoke-WebRequest http://localhost:8501/_stcore/health -UseBasicParsing).StatusCode -eq 200) { $ok = $true; break } } catch {} }
+          if (Test-Path $log) { "--- sangerscope.log:"; Get-Content $log | Select-Object -First 15 }
+          if (-not $ok) { throw "Start SangerScope.bat did not start SangerScope" }
+          "Start SangerScope.bat works"
 
       - uses: actions/upload-artifact@v4
         id: upload
