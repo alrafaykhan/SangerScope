@@ -132,7 +132,7 @@ jobs:
           $tag = "v$version"
           gh release view $tag *> $null
           $portable = (Get-ChildItem build\windows\SangerScope-*-portable.zip | Select-Object -First 1).FullName
-          $notes = "Windows: download $($setup.Name) and run it. Nothing else needs to be installed. The portable zip is used by the one-line PowerShell installation described in the README. macOS and Linux: see the README. Free code signing provided by SignPath.io, certificate by SignPath Foundation (https://signpath.org); see CODE_SIGNING_POLICY.md."
+          $notes = "Windows (recommended): download $((Split-Path $portable -Leaf)), right-click it, Extract All, then double-click SangerScope.bat in the folder. Nothing is installed and no warning screen appears. Alternatively, the one-line PowerShell installation in the README installs it with shortcuts. Optional: $($setup.Name) is a classic setup program; it is not code-signed yet, so Windows shows a blue warning (More info, then Run anyway). macOS and Linux: see the README. Free code signing provided by SignPath.io, certificate by SignPath Foundation (https://signpath.org); see CODE_SIGNING_POLICY.md."
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag $setup.FullName $portable --target $env:GITHUB_SHA --title "SangerScope $version" --notes $notes
           } else {

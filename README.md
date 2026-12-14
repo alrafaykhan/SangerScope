@@ -12,18 +12,24 @@ It runs in the browser and from the command line.
 <img src="fig/fig_web_interface.png">
 
 # 1. How to Run
-**Windows, with the setup program:** download `SangerScope-1.0.0-Setup.exe` from the [latest release](https://github.com/alrafaykhan/SangerScope/releases/latest) and run it. Nothing else needs to be installed. Start SangerScope from the desktop shortcut; it opens in your browser. Keep the black window open while you work, and close it to stop.<br>
-The setup program is not code-signed yet, so Windows SmartScreen shows a blue "Windows protected your PC" window: choose "More info", then "Run anyway".
+**Windows (recommended): the portable version.** Nothing to install, no administrator rights, no warning screen.
+1. Download `SangerScope-1.0.0-portable.zip` from the [latest release](https://github.com/alrafaykhan/SangerScope/releases/latest).
+2. Right-click the downloaded file and choose **Extract All…** (do not run it from inside the zip). Put the folder anywhere, for example in Documents.
+3. Open the folder and double-click **`SangerScope.bat`**. SangerScope opens in your browser. Keep the black window open while you work, and close it to stop.
 
-Code signing: free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (see the [code signing policy](CODE_SIGNING_POLICY.md)).
+Tip: right-click `SangerScope.bat` → *Send to* → *Desktop (create shortcut)* to start it from the desktop next time. To remove SangerScope, delete the folder.
 
-**Windows, without the blue warning:** open Windows PowerShell (Start menu, type "PowerShell"), paste this line and press Enter:
+**Windows, installed with shortcuts:** open Windows PowerShell (Start menu, type "PowerShell"), paste this line and press Enter:
 
 ```
 irm https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/packaging/windows/install.ps1 | iex
 ```
 
-It downloads the same program from the latest release, installs it for your user account and creates the same shortcuts. No administrator rights are needed. To remove it, delete the folder `%LOCALAPPDATA%\Programs\SangerScope` and the shortcuts.
+It downloads the portable version, installs it for your user account (no administrator rights needed) and creates desktop and Start Menu shortcuts, also without a warning screen. Run it again to update. To remove it, delete the folder `%LOCALAPPDATA%\Programs\SangerScope` and the shortcuts.
+
+**Windows, setup program (optional):** `SangerScope-1.0.0-Setup.exe` from the same release installs SangerScope like other programs, with an uninstall entry. It is not code-signed yet, so Windows shows a blue "Windows protected your PC" window because the program is new: choose **More info**, then **Run anyway**. The portable version above avoids this.
+
+Code signing: free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (see the [code signing policy](CODE_SIGNING_POLICY.md)).
 
 **macOS and Linux:** open a terminal, paste this line and press Enter:
 

@@ -51,6 +51,7 @@ if ($LASTEXITCODE -ne 0) { throw "packing the references failed" }
 
 Copy-Item (Join-Path $PSScriptRoot "SangerScope.bat") $stage
 Copy-Item (Join-Path $PSScriptRoot "SangerScope.ico") $stage
+Copy-Item (Join-Path $PSScriptRoot "START_HERE.txt") $stage
 foreach ($file in "LICENSE", "NOTICE", "Terms_of_use.txt", "README.md") { Copy-Item (Join-Path $root $file) $stage }
 $version = (& "$python\python.exe" -c "import sangerscope; print(sangerscope.__version__)").Trim()
 
