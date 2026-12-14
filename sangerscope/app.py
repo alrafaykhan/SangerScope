@@ -440,7 +440,7 @@ def choose_reference() -> tuple[Reference | None, bool]:
                 st.warning(f"No built-in references were found in {directory}. Use another source.")
                 return None, False
             query = st.text_input(
-                "Gene name or RefSeq accession", placeholder="Type a gene, for example BRCA2",
+                "Enter gene name or RefSeq accession (press Enter)", placeholder="Type a gene, for example BRCA2",
                 help=f"{len(names):,} human RefSeq transcripts are built in.",
             )
             if not query:
