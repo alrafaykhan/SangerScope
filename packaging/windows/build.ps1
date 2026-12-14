@@ -64,7 +64,8 @@ New-Item -ItemType Directory -Force (Join-Path $portableDir "files") | Out-Null
 Copy-Item (Join-Path $stage "*") (Join-Path $portableDir "files") -Recurse
 Copy-Item (Join-Path $PSScriptRoot "Start_SangerScope.bat") (Join-Path $portableDir "Start SangerScope.bat")
 Copy-Item (Join-Path $PSScriptRoot "START_HERE.txt") (Join-Path $portableDir "START HERE.txt")
-$portable = Join-Path $out "SangerScope-$version-portable.zip"
+# named so that it is listed after the setup program on the release page
+$portable = Join-Path $out "SangerScope-$version-Windows-portable.zip"
 if (Test-Path $portable) { Remove-Item $portable }
 Write-Host "Writing the portable package"
 Add-Type -AssemblyName System.IO.Compression.FileSystem

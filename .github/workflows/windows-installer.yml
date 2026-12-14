@@ -166,6 +166,11 @@ jobs:
             gh release create $tag $setup.FullName $portable --target $env:GITHUB_SHA --title "SangerScope $version" --notes $notes
           } else {
             gh release upload $tag $setup.FullName $portable --clobber
-            if ($LASTEXITCODE -eq 0) { gh release edit $tag --notes $notes }
+            if ($LASTEXITCODE -ne 0) { throw "uploading to the release failed" }
+            gh release edit $tag --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw "updating the release notes failed" }
+            # remove the portable package of the earlier name, so that only the current files are listed
+            $old = "SangerScope-$version-portable.zip"
+            if ((gh release view $tag --json assets --jq '.assets[].name') -contains $old) { gh release delete-asset $tag $old --yes }
           }
           if ($LASTEXITCODE -ne 0) { throw "publishing the release failed" }

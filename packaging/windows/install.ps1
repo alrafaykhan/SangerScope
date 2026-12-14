@@ -19,7 +19,8 @@ $temp = $null
 if (-not $ZipPath) {
     Write-Host "Looking up the latest SangerScope release..."
     $release = Invoke-RestMethod "https://api.github.com/repos/alrafaykhan/SangerScope/releases/latest" -Headers @{ "User-Agent" = "sangerscope-install" }
-    $asset = $release.assets | Where-Object { $_.name -like "*-portable.zip" } | Select-Object -First 1
+    $asset = $release.assets | Where-Object { $_.name -like "*-Windows-portable.zip" } | Select-Object -First 1
+    if (-not $asset) { $asset = $release.assets | Where-Object { $_.name -like "*-portable.zip" } | Select-Object -First 1 }
     if (-not $asset) { throw "The latest release has no portable package." }
     $temp = Join-Path $env:TEMP $asset.name
     Write-Host "Downloading $($asset.name) ($([math]::Round($asset.size / 1MB)) MB). This can take a few minutes..."
