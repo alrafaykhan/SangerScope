@@ -24,21 +24,6 @@ Because SangerScope is new and not yet code-signed, Windows first shows a blue w
 
 SangerScope opens in your web browser, without a black window. When you are done, just close the browser tab: SangerScope stops by itself about a minute later. It can be removed like any other program (Settings → Apps).
 
-**Windows without the warning screen: the portable version.** Nothing to install and no administrator rights needed.
-1. Download `SangerScope-1.0.0-portable.zip` from the [latest release](https://github.com/alrafaykhan/SangerScope/releases/latest).
-2. Right-click the downloaded file and choose **Extract All…** (do not run it from inside the zip). Put the folder anywhere, for example in Documents.
-3. Open the folder and double-click **`Start SangerScope.bat`**. SangerScope opens in your browser, and the first start puts a **SangerScope icon on your desktop**: use that icon next time.
-
-To remove the portable version, delete the folder and the desktop icon. If it does not open, double-click `files\SangerScope (with window).bat`, whose window shows what went wrong (the messages of the last start are also in `.sangerscope\sangerscope.log` in your user folder).
-
-**Windows, one line in PowerShell:** open Windows PowerShell (Start menu, type "PowerShell"), paste this line and press Enter:
-
-```
-irm https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/packaging/windows/install.ps1 | iex
-```
-
-It installs the portable version for your user account with desktop and Start Menu shortcuts, also without a warning screen. Run it again to update. To remove it, delete the folder `%LOCALAPPDATA%\Programs\SangerScope` and the shortcuts.
-
 Code signing: free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (see the [code signing policy](CODE_SIGNING_POLICY.md)).
 
 **macOS and Linux:** open a terminal, paste this line and press Enter:
