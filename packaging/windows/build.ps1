@@ -50,18 +50,26 @@ Write-Host "Packing the reference sequences into one archive"
 if ($LASTEXITCODE -ne 0) { throw "packing the references failed" }
 
 Copy-Item (Join-Path $PSScriptRoot "SangerScope.bat") $stage
+Copy-Item (Join-Path $PSScriptRoot "SangerScope_with_window.bat") (Join-Path $stage "SangerScope (with window).bat")
 Copy-Item (Join-Path $PSScriptRoot "SangerScope.ico") $stage
-Copy-Item (Join-Path $PSScriptRoot "START_HERE.txt") $stage
 foreach ($file in "LICENSE", "NOTICE", "Terms_of_use.txt", "README.md") { Copy-Item (Join-Path $root $file) $stage }
 $version = (& "$python\python.exe" -c "import sangerscope; print(sangerscope.__version__)").Trim()
 
-# portable package: the same files as the installer puts in place, for install.ps1
+# portable package: a tidy folder with only "Start SangerScope.bat" and "START HERE.txt" at the top;
+# the program files (the same as the installer puts in place) are in the subfolder "files"
 $out = Join-Path $root "build\windows"
+$portableDir = Join-Path $out "portable"
+if (Test-Path $portableDir) { Remove-Item $portableDir -Recurse -Force }
+New-Item -ItemType Directory -Force (Join-Path $portableDir "files") | Out-Null
+Copy-Item (Join-Path $stage "*") (Join-Path $portableDir "files") -Recurse
+Copy-Item (Join-Path $PSScriptRoot "Start_SangerScope.bat") (Join-Path $portableDir "Start SangerScope.bat")
+Copy-Item (Join-Path $PSScriptRoot "START_HERE.txt") (Join-Path $portableDir "START HERE.txt")
 $portable = Join-Path $out "SangerScope-$version-portable.zip"
 if (Test-Path $portable) { Remove-Item $portable }
 Write-Host "Writing the portable package"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $portable, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+[System.IO.Compression.ZipFile]::CreateFromDirectory($portableDir, $portable, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+Remove-Item $portableDir -Recurse -Force
 
 $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
 if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }

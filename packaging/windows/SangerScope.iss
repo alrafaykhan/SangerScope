@@ -36,6 +36,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"
 [Files]
 Source: "{#StageDir}\python\*"; DestDir: "{app}\python"; Flags: recursesubdirs ignoreversion
 Source: "{#StageDir}\SangerScope.bat"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\SangerScope (with window).bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\packaging\windows\SangerScope.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\references.zip"; DestDir: "{app}"; Flags: ignoreversion nocompression
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
@@ -44,12 +45,12 @@ Source: "{#RepoRoot}\Terms_of_use.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\SangerScope"; Filename: "{app}\SangerScope.bat"; WorkingDir: "{app}"; IconFilename: "{app}\SangerScope.ico"; Comment: "Sanger sequencing variant analysis"
+Name: "{group}\SangerScope"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m sangerscope app --exit-when-closed"; WorkingDir: "{app}"; IconFilename: "{app}\SangerScope.ico"; Comment: "Sanger sequencing variant analysis"
 Name: "{group}\Uninstall SangerScope"; Filename: "{uninstallexe}"
-Name: "{userdesktop}\SangerScope"; Filename: "{app}\SangerScope.bat"; WorkingDir: "{app}"; IconFilename: "{app}\SangerScope.ico"; Tasks: desktopicon
+Name: "{userdesktop}\SangerScope"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m sangerscope app --exit-when-closed"; WorkingDir: "{app}"; IconFilename: "{app}\SangerScope.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\SangerScope.bat"; Description: "Start SangerScope now"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\python\pythonw.exe"; Parameters: "-m sangerscope app --exit-when-closed"; WorkingDir: "{app}"; Description: "Start SangerScope now"; Flags: postinstall nowait skipifsilent
 
 [InstallDelete]
 ; earlier versions installed the references as 53,000 separate files

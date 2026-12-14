@@ -1971,6 +1971,9 @@ def footer() -> None:
 
 
 def main() -> None:
+    from sangerscope import lifetime
+
+    lifetime.start_if_requested()
     hero()
     mode = st.radio(
         "Mode", ["One sample", "Many samples (batch)", "Identify organism", "CRISPR editing", "History", "Lab settings"],

@@ -4,7 +4,8 @@
 #   irm https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/packaging/windows/install.ps1 | iex
 #
 # It downloads the portable package of the latest release, unpacks it to
-# %LOCALAPPDATA%\Programs\SangerScope and creates Start Menu and desktop shortcuts.
+# %LOCALAPPDATA%\Programs\SangerScope and creates Start Menu and desktop shortcuts that start
+# SangerScope without a window (it stops by itself after its last browser tab is closed).
 # No administrator rights are needed. To remove SangerScope, delete that folder and the shortcuts.
 param(
     [string]$ZipPath = "",            # use a package that is already on this computer
@@ -29,7 +30,9 @@ if (-not $ZipPath) {
 Write-Host "Installing to $InstallDir"
 if (Test-Path $InstallDir) {
     # replace the program files of an earlier version; downloaded references live elsewhere and are kept
-    foreach ($item in "python", "reference", "references.zip", "SangerScope.bat", "SangerScope.ico") {
+    # program files of this layout ("files") and of earlier versions (everything at the top)
+    foreach ($item in "files", "Start SangerScope.bat", "START HERE.txt", "python", "reference", "references.zip",
+                      "SangerScope.bat", "SangerScope (with window).bat", "SangerScope.ico") {
         $path = Join-Path $InstallDir $item
         if (Test-Path $path) { Remove-Item $path -Recurse -Force }
     }
@@ -48,8 +51,9 @@ foreach ($item in Get-ChildItem -LiteralPath $staging -Force) {
 Remove-Item -LiteralPath $staging -Recurse -Force
 if ($temp) { Remove-Item $temp -Force }
 
-$launcher = Join-Path $InstallDir "SangerScope.bat"
-if (-not (Test-Path $launcher)) { throw "The package is incomplete: SangerScope.bat is missing." }
+$files = Join-Path $InstallDir "files"
+$pythonw = Join-Path $files "python\pythonw.exe"
+if (-not (Test-Path $pythonw)) { throw "The package is incomplete: files\python\pythonw.exe is missing." }
 
 if (-not $NoShortcuts) {
     $shell = New-Object -ComObject WScript.Shell
@@ -59,9 +63,11 @@ if (-not $NoShortcuts) {
     )
     foreach ($target in $targets) {
         $shortcut = $shell.CreateShortcut($target)
-        $shortcut.TargetPath = $launcher
-        $shortcut.WorkingDirectory = $InstallDir
-        $shortcut.IconLocation = (Join-Path $InstallDir "SangerScope.ico")
+        # starts without a window; SangerScope stops by itself after its last browser tab is closed
+        $shortcut.TargetPath = $pythonw
+        $shortcut.Arguments = "-m sangerscope app --exit-when-closed"
+        $shortcut.WorkingDirectory = $files
+        $shortcut.IconLocation = (Join-Path $files "SangerScope.ico")
         $shortcut.Description = "Sanger sequencing variant analysis"
         $shortcut.Save()
     }

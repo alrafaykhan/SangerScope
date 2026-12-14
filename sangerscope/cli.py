@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import csv
 import subprocess
 import sys
@@ -373,6 +374,60 @@ def _open_browser_when_ready(url: str, timeout: float = 90.0) -> None:
     threading.Thread(target=wait, daemon=True).start()
 
 
+def windows_shortcut(quiet: bool = False) -> int:
+    """Create or update the desktop shortcut "SangerScope" (Windows), with the SangerScope icon.
+
+    The shortcut starts SangerScope without a window (pythonw.exe) and in the folder that holds the program
+    files, so that it works wherever the portable folder was unpacked; it is updated when the folder moves."""
+    if os.name != "nt":
+        if not quiet:
+            print("Desktop shortcuts are made on Windows only.", file=sys.stderr)
+        return 1
+    python_dir = Path(sys.executable).resolve().parent
+    pythonw = python_dir / "pythonw.exe"
+    root = python_dir.parent
+    icon = root / "SangerScope.ico"
+    if not pythonw.exists():
+        if not quiet:
+            print("pythonw.exe was not found next to this Python.", file=sys.stderr)
+        return 1
+    desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
+    script = (
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop') + '\\SangerScope.lnk');"
+        f"$s.TargetPath = '{pythonw}';"
+        "$s.Arguments = '-m sangerscope app --exit-when-closed';"
+        f"$s.WorkingDirectory = '{root}';"
+        + (f"$s.IconLocation = '{icon}';" if icon.exists() else "")
+        + "$s.Description = 'SangerScope: Sanger sequencing analysis'; $s.Save()"
+    )
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], check=True,
+                       capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=60)
+    except (OSError, subprocess.SubprocessError) as ex:
+        if not quiet:
+            print(f"The shortcut could not be created: {ex}", file=sys.stderr)
+        return 1
+    if not quiet:
+        print(f"Desktop shortcut created: {desktop / 'SangerScope.lnk'}")
+    return 0
+
+
+def _shortcut_points_here() -> bool:
+    """True when the desktop shortcut exists and already starts this copy of SangerScope."""
+    link = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop" / "SangerScope.lnk"
+    if not link.exists():
+        return False
+    try:
+        text = link.read_bytes().decode("utf-16-le", errors="ignore") + link.read_bytes().decode("latin-1", errors="ignore")
+    except OSError:
+        return False
+    return str(Path(sys.executable).resolve().parent) in text
+
+
+def cmd_shortcut(args) -> int:
+    return windows_shortcut()
+
+
 def cmd_app(args) -> int:
     app = Path(__file__).resolve().parent / "app.py"
     port = args.port or _free_port(8501)
@@ -391,14 +446,48 @@ def cmd_app(args) -> int:
         "--theme.secondaryBackgroundColor", "#e6eeec",
         "--theme.textColor", "#10302c",
     ]
-    print(f"SangerScope is starting at {url}")
-    print("Keep this window open while you use it; close it (or press Ctrl+C) to stop.")
+    if args.create_shortcut and os.name == "nt" and not _shortcut_points_here():
+        windows_shortcut(quiet=True)
+    env = dict(os.environ)
+    marker = None
+    if args.exit_when_closed:
+        import tempfile
+
+        env["SANGERSCOPE_EXIT_WHEN_CLOSED"] = "1"
+        marker = os.path.join(tempfile.gettempdir(), f"sangerscope-{os.getpid()}-{port}.started")
+        env["SANGERSCOPE_LIFETIME_MARKER"] = marker
+    windowless = sys.stdout is None or sys.executable.lower().endswith("pythonw.exe")
+    if windowless:
+        # started without a window (pythonw): messages go to a log file instead
+        from .labsettings import home_dir
+
+        home_dir().mkdir(parents=True, exist_ok=True)
+        log = open(home_dir() / "sangerscope.log", "w", encoding="utf-8")
+        log.write(f"SangerScope {__version__} starting at {url}\n")
+        log.flush()
+    else:
+        log = None
+        print(f"SangerScope is starting at {url}")
+        if args.exit_when_closed:
+            print("It stops by itself about a minute after its last browser tab is closed (or press Ctrl+C).")
+        else:
+            print("Keep this window open while you use it; close it (or press Ctrl+C) to stop.")
     if not args.no_browser:
         _open_browser_when_ready(url)
     try:
-        return subprocess.call(command)
+        process = subprocess.Popen(command, env=env, stdout=log, stderr=log)
+        if marker:
+            from .lifetime import first_page_guard
+
+            first_page_guard(process, marker)
+        return process.wait()
     except KeyboardInterrupt:
         return 0
+    finally:
+        if log:
+            log.close()
+        if marker and os.path.exists(marker):
+            os.remove(marker)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -467,9 +556,16 @@ def main(argv: list[str] | None = None) -> int:
     prim.add_argument("--reference-dir", type=Path, default=None, help="folder or references.zip with the built-in references")
     prim.set_defaults(func=cmd_primers)
 
+    shortcut = sub.add_parser("shortcut", help="Windows: create a desktop shortcut that starts SangerScope without a window")
+    shortcut.set_defaults(func=cmd_shortcut)
+
     app = sub.add_parser("app", help="start the browser interface")
     app.add_argument("--port", type=int, default=None)
     app.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
+    app.add_argument("--create-shortcut", action="store_true",
+                     help="Windows: put a SangerScope shortcut with its icon on the desktop if there is none (portable version)")
+    app.add_argument("--exit-when-closed", action="store_true",
+                     help="stop by itself about a minute after the last browser tab is closed (used by the shortcuts)")
     app.add_argument("--address", default="localhost",
                      help="network address to listen on (default localhost: this computer only; 0.0.0.0 makes it "
                           "reachable from other computers, for a laboratory server)")
