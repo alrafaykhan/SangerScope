@@ -129,14 +129,29 @@ def gnomad_frequencies(variant_ids: list[str]) -> dict[str, float | None]:
     other_errors = [e for e in answer.get("errors", []) if "not found" not in str(e.get("message", "")).lower()]
     out: dict[str, float | None] = {}
     for i, vid in enumerate(variant_ids):
-        row = data.get(f"v{i}")
+        row = data.get(f"v{i}") if isinstance(data, dict) else None
         if row is None:
             out[vid] = None if other_errors else 0.0  # "Variant not found": absent from gnomAD
             continue
-        ac = sum((row.get(k) or {}).get("ac") or 0 for k in ("exome", "genome"))
-        an = sum((row.get(k) or {}).get("an") or 0 for k in ("exome", "genome"))
+        ac, an = _gnomad_counts(row)
         out[vid] = ac / an if an else 0.0
     return out
+
+
+def _gnomad_counts(row) -> tuple[int, int]:
+    """Allele count and number of an answer of gnomAD, which can be one variant or a list of them."""
+    rows = row if isinstance(row, list) else [row]
+    ac = an = 0
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        for part in ("exome", "genome"):
+            values = item.get(part)
+            for value in values if isinstance(values, list) else [values]:
+                if isinstance(value, dict):
+                    ac += value.get("ac") or 0
+                    an += value.get("an") or 0
+    return ac, an
 
 
 def myvariant_annotations(hgvs_ids: list[str]) -> dict[str, dict]:
@@ -327,9 +342,10 @@ def gather(reference, transcript: str, specs: dict) -> dict:
     gnomad_ids = {k: f"{c}-{p}-{r}-{a}" for k, (c, p, r, a) in positions.items()}
     hgvs_ids = {k: f"chr{c}:g.{p}{r}>{a}" for k, (c, p, r, a) in positions.items() if len(r) == 1 and len(a) == 1}
     def safely(function, *args):
+        # an online lookup that fails, or answers in an unexpected form, only leaves its information out
         try:
             return function(*args)
-        except AcmgError:
+        except Exception:
             return None
 
     with ThreadPoolExecutor(max_workers=3) as pool:

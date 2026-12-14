@@ -697,9 +697,13 @@ def score_acmg(result: Result) -> str:
     specs = tuple(sorted((i, acmg.variant_spec(v)) for i, v in enumerate(result.variants)))
     try:
         data = acmg_data(transcript, specs, result.reference)
+        acmg.apply(result.variants, result.reference, data)
     except acmg.AcmgError as ex:
         return f"ACMG evidence could not be scored: {ex}. Check the internet connection."
-    acmg.apply(result.variants, result.reference, data)
+    except Exception as ex:  # an unexpected answer of an online service must not stop the analysis
+        for v in result.variants:
+            v.acmg = None
+        return f"ACMG evidence could not be scored ({type(ex).__name__}: {ex}). The variants are shown without it."
     missing = sum(1 for v in result.variants if v.acmg is None)
     return f"{missing} variant(s) could not be placed on the genome, so they have no ACMG evidence." if missing else ""
 
@@ -1616,8 +1620,13 @@ def batch_page() -> None:
                                    "Result": KNOWN_ICON.get(call.status, call.label), "Details": call.detail})
             mark_wells(worst, f"{len(result.variants)} variant(s), trace quality {worst}")
             if acmg.human_transcript(reference):
-                exons.annotate(result)
-                score_acmg(result)
+                try:
+                    exons.annotate(result)
+                except Exception:
+                    pass
+                message = score_acmg(result)
+                if message:
+                    summary[-1]["Status"] += " · ACMG not available"
             for index, v in enumerate(result.variants):
                 rows.append({"sample": pair.sample, "_index": index, **v.to_dict(),
                              "resistance": f"{resistant[v.hgvs].drug} ({resistant[v.hgvs].level})" if v.hgvs in resistant else ""})
@@ -2038,7 +2047,10 @@ def main() -> None:
                 st.session_state["result"] = Analysis(reference, fwd, rev, settings).run()
             if acmg.human_transcript(reference):
                 with st.spinner("Looking up exon numbers and the ACMG classification (GeneBe, gnomAD)…"):
-                    exons.annotate(st.session_state["result"])
+                    try:
+                        exons.annotate(st.session_state["result"])
+                    except Exception:
+                        pass
                     st.session_state["acmg_message"] = score_acmg(st.session_state["result"])
             else:
                 st.session_state["acmg_message"] = ""
