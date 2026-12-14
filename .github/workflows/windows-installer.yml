@@ -181,16 +181,11 @@ jobs:
           2. Windows shows a blue **"Windows protected your PC"** screen. This is normal for new programs that are not yet code-signed and does not mean SangerScope is harmful. Click **More info**, then **Run anyway**, and install as usual.
           3. Start SangerScope with the **SangerScope icon** on your desktop. It opens in your web browser; when you are done, just close the browser tab.
 
-          <details>
-          <summary><b>Show pictures of these steps</b></summary>
-
           <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step1.png" width="560" alt="Step 1: click More info">
 
           <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step2.png" width="560" alt="Step 2: click Run anyway">
 
           <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step3.png" width="560" alt="Step 3: double-click the SangerScope icon">
-
-          </details>
 
           macOS and Linux: see the [README](https://github.com/alrafaykhan/SangerScope#1-how-to-run).
 
