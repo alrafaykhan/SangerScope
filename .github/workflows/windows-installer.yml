@@ -166,7 +166,27 @@ jobs:
           $tag = "v$version"
           gh release view $tag *> $null
           $portable = (Get-ChildItem build\windows\SangerScope-*-portable.zip | Select-Object -First 1).FullName
-          $notes = "Windows: download $($setup.Name) and double-click it. Windows first shows a blue warning because SangerScope is new and not yet code-signed: click More info, then Run anyway, and install as usual (step-by-step pictures in the README: https://github.com/alrafaykhan/SangerScope#1-how-to-run). macOS and Linux: see the README. Free code signing provided by SignPath.io, certificate by SignPath Foundation (https://signpath.org); see CODE_SIGNING_POLICY.md."
+          $notes = @"
+          ## Install on Windows
+          1. Download **$($setup.Name)** below and double-click it.
+          2. Windows shows a blue **"Windows protected your PC"** screen. This is normal for new programs that are not yet code-signed and does not mean SangerScope is harmful. Click **More info**, then **Run anyway**, and install as usual.
+          3. Start SangerScope with the **SangerScope icon** on your desktop. It opens in your web browser; when you are done, just close the browser tab.
+
+          <details>
+          <summary><b>Show pictures of these steps</b></summary>
+
+          <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step1.png" width="560" alt="Step 1: click More info">
+
+          <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step2.png" width="560" alt="Step 2: click Run anyway">
+
+          <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step3.png" width="560" alt="Step 3: double-click the SangerScope icon">
+
+          </details>
+
+          macOS and Linux: see the [README](https://github.com/alrafaykhan/SangerScope#1-how-to-run).
+
+          Free code signing provided by SignPath.io, certificate by SignPath Foundation (https://signpath.org); see CODE_SIGNING_POLICY.md.
+          "@
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag $setup.FullName $portable --target $env:GITHUB_SHA --title "SangerScope $version" --notes $notes
           } else {
