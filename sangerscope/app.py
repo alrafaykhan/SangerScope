@@ -1108,7 +1108,7 @@ def franklin_html(variant, reference) -> str:
     for build in ("hg38", "hg19"):
         if build in positions:
             chromosome, position, ref, alt = positions[build]
-            where.append(f"chr{chromosome}:{position:,} {ref}>{alt} ({build})")
+            where.append(f"chr{chromosome}:{position:,} {coloured_bases(ref)}&gt;{coloured_bases(alt)} ({build})")
     if where:
         out += f'</div><div class="sub">Genome position: {" · ".join(where)}'
     return out
@@ -1127,10 +1127,27 @@ def peak_height_control(key: str) -> float:
     )
 
 
+def coloured_bases(bases: str) -> str:
+    """Bases in the colours of the trace peaks (A green, C blue, G black, T red)."""
+    return "".join(f'<span style="color:{BASE_COLOURS[b]};font-weight:600">{b}</span>' if b in BASE_COLOURS
+                   else html.escape(b) for b in bases)
+
+
+def coloured_hgvs(hgvs: str) -> str:
+    """A variant name with its bases in the colours of the trace peaks (A green, C blue, G black, T red)."""
+    import re
+
+    if not hgvs.startswith(("c.", "g.", "n.", "m.")):
+        return html.escape(hgvs)
+    prefix, rest = hgvs[:2], hgvs[2:]
+    return prefix + re.sub(r"[ACGT]", lambda m: f'<span style="color:{BASE_COLOURS[m.group(0)]}">{m.group(0)}</span>',
+                           html.escape(rest))
+
+
 def show_variant(result: Result, variant) -> None:
     also = variant.to_dict()["equivalent_expressions"]
     st.markdown(
-        f'<div class="ss-variant"><div class="name">{variant.hgvs}'
+        f'<div class="ss-variant"><div class="name">{coloured_hgvs(variant.hgvs)}'
         + (f' <span style="font-size:14px;font-weight:500;color:#5b6b68">· {variant.exon_intron}</span>' if variant.exon_intron else "")
         + '</div>'
         f'<div class="sub">Protein effect: <b>{variant.protein}</b>'
