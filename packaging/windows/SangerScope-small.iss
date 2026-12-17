@@ -1,12 +1,12 @@
 ; Inno Setup script for the SangerScope setup offered on the release page: a few MB that, once started, downloads the
-; program (the portable package of the release) and unpacks it. Windows checks a small setup
+; program (the portable package, kept in the "program-files" pre-release) and unpacks it. Windows checks a small setup
 ; much faster than the full one. Built by build.ps1, which passes AppVersion and RepoRoot.
 ; For testing, /PAYLOAD="path\to\portable.zip" installs from a local file instead of downloading.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
-#define PayloadUrl "https://github.com/alrafaykhan/SangerScope/releases/download/v" + AppVersion + "/SangerScope-" + AppVersion + "-Windows-portable.zip"
+#define PayloadUrl "https://github.com/alrafaykhan/SangerScope/releases/download/program-files/SangerScope-" + AppVersion + "-Windows-portable.zip"
 
 [Setup]
 AppId={{6E0B5C0E-6B3F-4F0B-9B0A-5A2E6C1D7F31}
@@ -133,8 +133,8 @@ begin
         '-xf "' + PayloadPath + '" -C "' + ExpandConstant('{app}') + '" --strip-components 1',
         '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0)
         or not FileExists(ExpandConstant('{app}\python\pythonw.exe')) then
-      SuppressibleMsgBox('SangerScope could not be unpacked (code ' + IntToStr(Code) + '). Please try again, ' +
-        'or use the portable package from the release page.', mbCriticalError, MB_OK, IDOK);
+      SuppressibleMsgBox('SangerScope could not be unpacked (code ' + IntToStr(Code) + '). ' +
+        'Please run the setup again.', mbCriticalError, MB_OK, IDOK);
     WizardForm.ProgressGauge.Style := npbstNormal;
   end;
 end;

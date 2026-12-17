@@ -3,7 +3,7 @@
 # Paste this line into Windows PowerShell and press Enter:
 #   irm https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/packaging/windows/install.ps1 | iex
 #
-# It downloads the portable package of the latest release, unpacks it to
+# It downloads the portable package (kept in the "program-files" pre-release), unpacks it to
 # %LOCALAPPDATA%\Programs\SangerScope and creates Start Menu and desktop shortcuts that start
 # SangerScope without a window (it stops by itself after its last browser tab is closed).
 # No administrator rights are needed. To remove SangerScope, delete that folder and the shortcuts.
@@ -17,11 +17,11 @@ $ProgressPreference = "SilentlyContinue"
 
 $temp = $null
 if (-not $ZipPath) {
-    Write-Host "Looking up the latest SangerScope release..."
-    $release = Invoke-RestMethod "https://api.github.com/repos/alrafaykhan/SangerScope/releases/latest" -Headers @{ "User-Agent" = "sangerscope-install" }
+    Write-Host "Looking up the SangerScope package..."
+    $release = Invoke-RestMethod "https://api.github.com/repos/alrafaykhan/SangerScope/releases/tags/program-files" -Headers @{ "User-Agent" = "sangerscope-install" }
     $asset = $release.assets | Where-Object { $_.name -like "*-Windows-portable.zip" } | Select-Object -First 1
     if (-not $asset) { $asset = $release.assets | Where-Object { $_.name -like "*-portable.zip" } | Select-Object -First 1 }
-    if (-not $asset) { throw "The latest release has no portable package." }
+    if (-not $asset) { throw "The SangerScope package was not found." }
     $temp = Join-Path $env:TEMP $asset.name
     Write-Host "Downloading $($asset.name) ($([math]::Round($asset.size / 1MB)) MB). This can take a few minutes..."
     Invoke-WebRequest $asset.browser_download_url -OutFile $temp

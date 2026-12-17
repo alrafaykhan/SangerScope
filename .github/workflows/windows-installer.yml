@@ -149,7 +149,11 @@ jobs:
           $small = Get-ChildItem build\windows\SangerScope-*-Setup.exe | Select-Object -First 1
           "small setup: {0:N1} MB" -f ($small.Length / 1MB)
           $zip = (Get-ChildItem build\windows\SangerScope-*-portable.zip | Select-Object -First 1).FullName
-          foreach ($case in @(@{ Dir = "C:\SmallLocal"; Args = @("/PAYLOAD=$zip") }, @{ Dir = "C:\SmallWeb"; Args = @() })) {
+          $cases = @(@{ Dir = "C:\SmallLocal"; Args = @("/PAYLOAD=$zip") })
+          # the real download, once the package has been published to the "program-files" pre-release
+          $version = $small.Name -replace '^SangerScope-(.*)-Setup\.exe$', '$1'
+          try { Invoke-WebRequest "https://github.com/alrafaykhan/SangerScope/releases/download/program-files/SangerScope-$version-Windows-portable.zip" -Method Head -UseBasicParsing | Out-Null; $cases += @{ Dir = "C:\SmallWeb"; Args = @() } } catch { "the package is not published yet: download case skipped" }
+          foreach ($case in $cases) {
             $sw = [Diagnostics.Stopwatch]::StartNew()
             $p = Start-Process $small.FullName -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$($case.Dir)", "/LOG=$($case.Dir).log") + $case.Args) -Wait -PassThru
             "$($case.Dir): exit $($p.ExitCode) after $([int]$sw.Elapsed.TotalSeconds) s"
@@ -197,6 +201,16 @@ jobs:
           $tag = "v$version"
           gh release view $tag *> $null
           $portable = (Get-ChildItem build\windows\SangerScope-*-portable.zip | Select-Object -First 1).FullName
+          # the program package that the setup downloads: kept in a pre-release of its own, so that the
+          # release page lists only the setup; it is uploaded before the setup that points to it
+          gh release view program-files *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create program-files $portable --target $env:GITHUB_SHA --prerelease --title "Program files (downloaded by the setup)" --notes "This is not a release. It holds the program package that SangerScope's setup downloads while it installs. To install SangerScope, use the setup on the [latest release](https://github.com/alrafaykhan/SangerScope/releases/latest)."
+          } else {
+            gh release upload program-files $portable --clobber
+          }
+          if ($LASTEXITCODE -ne 0) { throw "publishing the program package failed" }
+          gh release view $tag *> $null
           $notes = @"
           ## Install on Windows
           1. Download **$($setup.Name)** below and double-click it.
@@ -218,15 +232,17 @@ jobs:
           Free code signing provided by SignPath.io, certificate by SignPath Foundation (https://signpath.org); see CODE_SIGNING_POLICY.md.
           "@
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $setup.FullName $portable --target $env:GITHUB_SHA --title "SangerScope $version" --notes $notes
+            gh release create $tag $setup.FullName --target $env:GITHUB_SHA --title "SangerScope $version" --notes $notes
           } else {
-            gh release upload $tag $setup.FullName $portable --clobber
+            gh release upload $tag $setup.FullName --clobber
             if ($LASTEXITCODE -ne 0) { throw "uploading to the release failed" }
             gh release edit $tag --notes $notes
             if ($LASTEXITCODE -ne 0) { throw "updating the release notes failed" }
-            # remove the portable package of the earlier name, so that only the current files are listed
-            $old = "SangerScope-$version-portable.zip"
-            if ((gh release view $tag --json assets --jq '.assets[].name') -contains $old) { gh release delete-asset $tag $old --yes }
+            # the release lists only the setup: remove the portable package (now in "program-files")
+            $listed = gh release view $tag --json assets --jq '.assets[].name'
+            foreach ($old in "SangerScope-$version-portable.zip", "SangerScope-$version-Windows-portable.zip") {
+              if ($listed -contains $old) { gh release delete-asset $tag $old --yes }
+            }
           }
           if ($LASTEXITCODE -ne 0) { throw "publishing the release failed" }
           # remove the draft from the time the small setup was being tested
