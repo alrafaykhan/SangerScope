@@ -14,13 +14,15 @@ It runs in the browser and from the command line.
 # 1. How to Run
 **Windows: the setup program.** Download `SangerScope-1.0.0-Setup.exe` from the [latest release](https://github.com/alrafaykhan/SangerScope/releases/latest) and double-click it. Nothing else needs to be installed. The setup is small (about 2 MB) and downloads SangerScope (about 150 MB) while it installs, so keep the internet connected.
 
-Because SangerScope is new and not yet code-signed, Windows first shows a blue warning screen. This is normal for new programs and does not mean SangerScope is harmful. Follow these three steps:
+Because SangerScope is new and not yet code-signed, Windows first shows a blue warning screen. This is normal for new programs and does not mean SangerScope is harmful. Follow these four steps:
 
 <img src="fig/install_step1.png" width="640" alt="Step 1: on the blue Windows protected your PC screen, click More info">
 
-<img src="fig/install_step2.png" width="640" alt="Step 2: click Run anyway, then install as usual">
+<img src="fig/install_step2.png" width="640" alt="Step 2: click Run anyway; the setup opens">
 
-<img src="fig/install_step3.png" width="640" alt="Step 3: double-click the SangerScope icon on the desktop; it opens in the web browser">
+<img src="fig/install_step3.png" width="640" alt="Step 3: the setup downloads SangerScope; keep the internet connected, then click Finish">
+
+<img src="fig/install_step4.png" width="640" alt="Step 4: double-click the SangerScope icon on the desktop; it opens in the web browser">
 
 SangerScope opens in your web browser, without a black window. When you are done, just close the browser tab: SangerScope stops by itself about a minute later. It can be removed like any other program (Settings → Apps).
 

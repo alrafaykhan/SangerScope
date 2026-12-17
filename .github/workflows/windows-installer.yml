@@ -202,13 +202,16 @@ jobs:
           1. Download **$($setup.Name)** below and double-click it.
              The setup is small (about 2 MB) and downloads SangerScope (about 150 MB) while it installs, so keep the internet connected.
           2. Windows shows a blue **"Windows protected your PC"** screen. This is normal for new programs that are not yet code-signed and does not mean SangerScope is harmful. Click **More info**, then **Run anyway**, and install as usual.
-          3. Start SangerScope with the **SangerScope icon** on your desktop. It opens in your web browser; when you are done, just close the browser tab.
+          3. The setup downloads SangerScope (a minute or two); when it is done, click **Finish**.
+          4. Start SangerScope with the **SangerScope icon** on your desktop. It opens in your web browser; when you are done, just close the browser tab.
 
           <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step1.png" width="560" alt="Step 1: click More info">
 
           <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step2.png" width="560" alt="Step 2: click Run anyway">
 
-          <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step3.png" width="560" alt="Step 3: double-click the SangerScope icon">
+          <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step3.png" width="560" alt="Step 3: the setup downloads SangerScope">
+
+          <img src="https://raw.githubusercontent.com/alrafaykhan/SangerScope/master/fig/install_step4.png" width="560" alt="Step 4: double-click the SangerScope icon">
 
           macOS and Linux: see the [README](https://github.com/alrafaykhan/SangerScope#1-how-to-run).
 
