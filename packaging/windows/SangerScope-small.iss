@@ -96,8 +96,8 @@ begin
         DownloadPage.Download;
       except
         if not DownloadPage.AbortedByUser then
-          SuppressibleMsgBox('SangerScope could not be downloaded: ' + GetExceptionMessage +
-            #13#10#13#10 + 'Check the internet connection and try again.', mbCriticalError, MB_OK, IDOK);
+          SuppressibleMsgBox('SangerScope could not be downloaded: ' + GetExceptionMessage + #13#10#13#10 +
+            'Check the internet connection and try again.', mbCriticalError, MB_OK, IDOK);
         Result := False;
       end;
     finally
