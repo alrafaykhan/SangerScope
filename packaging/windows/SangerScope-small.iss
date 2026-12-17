@@ -109,7 +109,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  { a silent installation has no pages: download here, without showing progress }
+  // a silent installation has no pages: download here, without showing progress
   if (LocalPayload = '') and WizardSilent and not FileExists(PayloadPath) then begin
     try
       DownloadTemporaryFile('{#PayloadUrl}', 'sangerscope.zip', '', @OnDownloadProgress);
@@ -128,7 +128,7 @@ begin
   if CurStep = ssPostInstall then begin
     WizardForm.StatusLabel.Caption := 'Unpacking SangerScope...';
     WizardForm.ProgressGauge.Style := npbstMarquee;
-    { the package holds the program in its folder "files": unpack that folder's contents into {app} }
+    // the package holds the program in its folder "files": unpack that folder's contents into the app folder
     if not Exec(ExpandConstant('{sys}\tar.exe'),
         '-xf "' + PayloadPath + '" -C "' + ExpandConstant('{app}') + '" --strip-components 1',
         '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0)
