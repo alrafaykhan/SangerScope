@@ -1,4 +1,4 @@
-; Inno Setup script for the small SangerScope setup: a few MB that, once started, downloads the
+; Inno Setup script for the SangerScope setup offered on the release page: a few MB that, once started, downloads the
 ; program (the portable package of the release) and unpacks it. Windows checks a small setup
 ; much faster than the full one. Built by build.ps1, which passes AppVersion and RepoRoot.
 ; For testing, /PAYLOAD="path\to\portable.zip" installs from a local file instead of downloading.
@@ -25,7 +25,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile={#RepoRoot}\LICENSE
 OutputDir={#RepoRoot}\build\windows
-OutputBaseFilename=SangerScope-{#AppVersion}-Setup-small
+OutputBaseFilename=SangerScope-{#AppVersion}-Setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern

@@ -36,7 +36,7 @@ jobs:
       - name: Install silently
         shell: pwsh
         run: |
-          $setup = Get-ChildItem build\windows\SangerScope-*-Setup.exe | Select-Object -First 1
+          $setup = Get-ChildItem build\windows\SangerScope-*-Setup-full.exe | Select-Object -First 1
           "{0:N0} MB" -f ($setup.Length / 1MB)
           $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=C:\SangerScopeTest" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
@@ -146,7 +146,7 @@ jobs:
       - name: Small setup, installed from the package built here and from the release download
         shell: pwsh
         run: |
-          $small = Get-ChildItem build\windows\SangerScope-*-Setup-small.exe | Select-Object -First 1
+          $small = Get-ChildItem build\windows\SangerScope-*-Setup.exe | Select-Object -First 1
           "small setup: {0:N1} MB" -f ($small.Length / 1MB)
           $zip = (Get-ChildItem build\windows\SangerScope-*-portable.zip | Select-Object -First 1).FullName
           foreach ($case in @(@{ Dir = "C:\SmallLocal"; Args = @("/PAYLOAD=$zip") }, @{ Dir = "C:\SmallWeb"; Args = @() })) {
@@ -200,6 +200,7 @@ jobs:
           $notes = @"
           ## Install on Windows
           1. Download **$($setup.Name)** below and double-click it.
+             The setup is small (about 2 MB) and downloads SangerScope (about 150 MB) while it installs, so keep the internet connected.
           2. Windows shows a blue **"Windows protected your PC"** screen. This is normal for new programs that are not yet code-signed and does not mean SangerScope is harmful. Click **More info**, then **Run anyway**, and install as usual.
           3. Start SangerScope with the **SangerScope icon** on your desktop. It opens in your web browser; when you are done, just close the browser tab.
 
@@ -225,9 +226,6 @@ jobs:
             if ((gh release view $tag --json assets --jq '.assets[].name') -contains $old) { gh release delete-asset $tag $old --yes }
           }
           if ($LASTEXITCODE -ne 0) { throw "publishing the release failed" }
-          # the small setup is only for testing for now: a draft release, which only the owner can see
-          $small = (Get-ChildItem build\windows\SangerScope-*-Setup-small.exe | Select-Object -First 1).FullName
+          # remove the draft from the time the small setup was being tested
           $drafts = gh api repos/$env:GITHUB_REPOSITORY/releases --jq '.[] | select(.draft and .name == "Small setup (test)") | .id'
           foreach ($id in $drafts) { gh api -X DELETE repos/$env:GITHUB_REPOSITORY/releases/$id }
-          gh release create small-setup-test $small --draft --title "Small setup (test)" --notes "Test of the small setup that downloads SangerScope when it runs. Not public: draft."
-          if ($LASTEXITCODE -ne 0) { throw "publishing the small setup failed" }

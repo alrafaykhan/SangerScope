@@ -1,4 +1,5 @@
-; Inno Setup script for the SangerScope Windows installer.
+; Inno Setup script for the full SangerScope installer (everything inside, about 95 MB).
+; Built and tested by the workflow; the release offers the small setup (SangerScope-small.iss).
 ; Built by build.ps1, which passes AppVersion, RepoRoot and StageDir.
 
 #ifndef AppVersion
@@ -21,7 +22,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile={#RepoRoot}\LICENSE
 OutputDir={#RepoRoot}\build\windows
-OutputBaseFilename=SangerScope-{#AppVersion}-Setup
+OutputBaseFilename=SangerScope-{#AppVersion}-Setup-full
 Compression=lzma2/max
 SolidCompression=yes
 LZMANumBlockThreads=4
