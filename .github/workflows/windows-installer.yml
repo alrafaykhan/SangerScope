@@ -143,6 +143,27 @@ jobs:
           if (-not $ok) { throw "Start SangerScope.bat did not start SangerScope" }
           "Start SangerScope.bat works"
 
+      - name: Small setup, installed from the package built here and from the release download
+        shell: pwsh
+        run: |
+          $small = Get-ChildItem build\windows\SangerScope-*-Setup-small.exe | Select-Object -First 1
+          "small setup: {0:N1} MB" -f ($small.Length / 1MB)
+          $zip = (Get-ChildItem build\windows\SangerScope-*-portable.zip | Select-Object -First 1).FullName
+          foreach ($case in @(@{ Dir = "C:\SmallLocal"; Args = @("/PAYLOAD=$zip") }, @{ Dir = "C:\SmallWeb"; Args = @() })) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process $small.FullName -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$($case.Dir)", "/LOG=$($case.Dir).log") + $case.Args) -Wait -PassThru
+            "$($case.Dir): exit $($p.ExitCode) after $([int]$sw.Elapsed.TotalSeconds) s"
+            if ($p.ExitCode -ne 0) { Get-Content "$($case.Dir).log" -Tail 30; throw "small setup failed" }
+            & "$($case.Dir)\python\python.exe" -m sangerscope --version
+            if ($LASTEXITCODE -ne 0) { Get-Content "$($case.Dir).log" -Tail 30; throw "SangerScope does not start after the small setup" }
+            if (-not (Test-Path "$($case.Dir)\SangerScope.ico")) { throw "icon missing after the small setup" }
+            $unins = Get-ChildItem "$($case.Dir)\unins*.exe" | Select-Object -First 1
+            Start-Process $unins.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait
+            foreach ($i in 1..30) { if (-not (Test-Path "$($case.Dir)\python")) { break }; Start-Sleep 2 }
+            if (Test-Path "$($case.Dir)\python") { throw "uninstall left the program files" }
+            "uninstalled cleanly"
+          }
+
       - uses: actions/upload-artifact@v4
         id: upload
         with:
@@ -204,3 +225,9 @@ jobs:
             if ((gh release view $tag --json assets --jq '.assets[].name') -contains $old) { gh release delete-asset $tag $old --yes }
           }
           if ($LASTEXITCODE -ne 0) { throw "publishing the release failed" }
+          # the small setup is only for testing for now: a draft release, which only the owner can see
+          $small = (Get-ChildItem build\windows\SangerScope-*-Setup-small.exe | Select-Object -First 1).FullName
+          $drafts = gh api repos/$env:GITHUB_REPOSITORY/releases --jq '.[] | select(.draft and .name == "Small setup (test)") | .id'
+          foreach ($id in $drafts) { gh api -X DELETE repos/$env:GITHUB_REPOSITORY/releases/$id }
+          gh release create small-setup-test $small --draft --title "Small setup (test)" --notes "Test of the small setup that downloads SangerScope when it runs. Not public: draft."
+          if ($LASTEXITCODE -ne 0) { throw "publishing the small setup failed" }

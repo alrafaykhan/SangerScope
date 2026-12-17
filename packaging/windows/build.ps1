@@ -77,4 +77,7 @@ if (-not (Test-Path $iscc)) { throw "Inno Setup 6 was not found" }
 Write-Host "Building the installer for version $version"
 & $iscc "/DAppVersion=$version" "/DRepoRoot=$root" "/DStageDir=$stage" (Join-Path $PSScriptRoot "SangerScope.iss")
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+# the small setup, which downloads the portable package of the release when it runs
+& $iscc "/DAppVersion=$version" "/DRepoRoot=$root" (Join-Path $PSScriptRoot "SangerScope-small.iss")
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for the small setup" }
 Write-Host "Installer written to $root\build\windows"
