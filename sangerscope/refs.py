@@ -1,9 +1,19 @@
-"""Locating the built-in reference sequences (a folder of FASTA files or one zip archive)."""
+"""Locating the built-in human reference sequences.
+
+They are read from a folder of FASTA files or one zip archive when one is present (a source
+checkout, the Docker image). Otherwise, as in the Windows installer, only their names are shipped
+(assets/reference_index.txt.gz) and each sequence is downloaded the first time it is used, from
+the same files in the SangerScope repository, and kept on this computer for later, offline use.
+"""
 
 from __future__ import annotations
 
+import gzip
 import os
 import re
+import urllib.error
+import urllib.parse
+import urllib.request
 import zipfile
 from functools import lru_cache
 from pathlib import Path
@@ -11,6 +21,65 @@ from pathlib import Path
 from .reference import Reference, ReferenceError
 
 ARCHIVE_NAME = "references.zip"
+INDEX_PATH = Path(__file__).resolve().parent / "assets" / "reference_index.txt.gz"
+RAW_URL = "https://raw.githubusercontent.com/alrafaykhan/SangerScope/{ref}/reference/{name}"
+TIMEOUT = 60
+
+
+@lru_cache(maxsize=1)
+def _index() -> tuple[str, tuple[str, ...]]:
+    """(commit the sequences are taken from, sorted names) of the downloadable references."""
+    if not INDEX_PATH.is_file():
+        return "", ()
+    commit, names = "", []
+    for line in gzip.decompress(INDEX_PATH.read_bytes()).decode().splitlines():
+        if line.startswith("# commit "):
+            commit = line.split()[-1]
+        elif line and not line.startswith("#"):
+            names.append(line)
+    return commit, tuple(sorted(names))
+
+
+def cache_dir() -> Path:
+    """Where downloaded built-in references are kept: $SANGERSCOPE_HOME/human-references
+    or ~/.sangerscope/human-references."""
+    home = os.environ.get("SANGERSCOPE_HOME")
+    return (Path(home) if home else Path.home() / ".sangerscope") / "human-references"
+
+
+def is_downloaded(name: str) -> bool:
+    return (cache_dir() / f"{name}.fasta").is_file()
+
+
+def _download(name: str) -> Reference:
+    """The built-in reference `name`, from this computer's copy or downloaded once and kept."""
+    path = cache_dir() / f"{name}.fasta"
+    if path.is_file():
+        return Reference.from_file(path)
+    commit, names = _index()
+    if name not in names:
+        raise ReferenceError(f"Reference not found: {name}")
+    filename = urllib.parse.quote(f"{name}.fasta")
+    last: Exception | None = None
+    for ref in dict.fromkeys(r for r in (commit, "master") if r):
+        request = urllib.request.Request(RAW_URL.format(ref=ref, name=filename), headers={"User-Agent": "sangerscope"})
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                data = response.read()
+            reference = Reference.from_bytes(data, f"{name}.fasta")
+        except (urllib.error.URLError, OSError, ReferenceError, ValueError) as ex:
+            last = ex
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_name(path.name + ".part")
+        part.write_bytes(data)
+        os.replace(part, path)
+        return reference
+    reason = getattr(last, "reason", None) or last
+    raise ReferenceError(
+        f"Could not download the sequence of {name} ({reason}). Check the internet connection and try again: "
+        "each gene is downloaded once, the first time it is used, and then works offline."
+    )
 
 
 def default_reference_dir() -> Path:
@@ -30,6 +99,15 @@ def default_reference_dir() -> Path:
     return Path.cwd() / "reference"
 
 
+def _local(source: Path) -> bool:
+    return source.is_dir() or (source.is_file() and zipfile.is_zipfile(source))
+
+
+def downloads_on_demand(source: str | Path) -> bool:
+    """True when the built-in sequences are not on this computer but downloaded as they are used."""
+    return not _local(Path(source)) and bool(_index()[1])
+
+
 def list_bundled(source: str | Path) -> list[str]:
     """Names (without .fasta) of the built-in references in a folder or zip archive, sorted."""
     source = Path(source)
@@ -38,7 +116,7 @@ def list_bundled(source: str | Path) -> list[str]:
     if source.is_file() and zipfile.is_zipfile(source):
         with zipfile.ZipFile(source) as archive:
             return sorted(Path(n).name[:-6] for n in archive.namelist() if n.endswith(".fasta"))
-    return []
+    return list(_index()[1])
 
 
 def load_bundled(source: str | Path, name: str) -> Reference:
@@ -56,7 +134,7 @@ def load_bundled(source: str | Path, name: str) -> Reference:
             except KeyError:
                 raise ReferenceError(f"Reference not found: {name}") from None
         return Reference.from_bytes(data, filename)
-    raise ReferenceError(f"Reference not found: {name}")
+    return _download(name)
 
 
 @lru_cache(maxsize=1)

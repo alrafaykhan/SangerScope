@@ -30,6 +30,7 @@ from sangerscope import acmg, exons, links, ncbi
 from sangerscope.export import COLUMNS, alignment_blocks, to_delimited, to_html_report, to_json, to_pdf_report
 from sangerscope.pairing import pair_files
 from sangerscope.reference import Reference, ReferenceError
+from sangerscope import refs
 from sangerscope.refs import default_reference_dir, display_name, list_bundled, load_bundled, search
 from sangerscope.symbols import GAP
 from sangerscope.trace import TRACE_WIDTH, Trace
@@ -321,7 +322,7 @@ def card_title(number: int, title: str, hint: str = "") -> None:
 # ----------------------------------------------------------------------------- inputs
 
 
-SOURCES = ["Human genes (built in)", "Any organism (NCBI)", "My saved references", "My own file"]
+SOURCES = ["Human genes", "Any organism (NCBI)", "My saved references", "My own file"]
 
 
 @st.cache_data(show_spinner=False, ttl=3600)
@@ -433,15 +434,18 @@ def choose_reference() -> tuple[Reference | None, bool]:
     source = st.radio("Reference source", SOURCES, horizontal=True, label_visibility="collapsed")
     custom = source == "My own file"
     try:
-        if source == "Human genes (built in)":
+        if source == "Human genes":
             directory = default_reference_dir()
             names = bundled_names(str(directory))
             if not names:
                 st.warning(f"No built-in references were found in {directory}. Use another source.")
                 return None, False
+            on_demand = refs.downloads_on_demand(directory)
             query = st.text_input(
                 "Enter gene name or RefSeq accession (press Enter)", placeholder="Type a gene, for example BRCA2",
-                help=f"{len(names):,} human RefSeq transcripts are built in.",
+                help=f"{len(names):,} human RefSeq transcripts are available."
+                + (" Each one is downloaded from the internet the first time you use it (a few seconds) and then "
+                   f"kept on this computer, so it works offline afterwards. Kept in {refs.cache_dir()}" if on_demand else ""),
             )
             if not query:
                 return None, False
@@ -454,6 +458,9 @@ def choose_reference() -> tuple[Reference | None, bool]:
                 help="A gene can have several transcripts. ★ marks the MANE Select transcript, the one "
                 "recommended for clinical reporting. Pick the one your laboratory reports against.",
             )
+            if on_demand and not refs.is_downloaded(name):
+                with st.spinner(f"Downloading {name} (only the first time)…"):
+                    return bundled_reference(str(directory), name), False
             return bundled_reference(str(directory), name), False
         if source == "Any organism (NCBI)":
             return ncbi_panel(), False
@@ -2047,7 +2054,7 @@ def main() -> None:
         with steps:
             stepper(1 if reference is None else 2)
         if reference is None and not have_traces:
-            st.info("Start by choosing a reference on the left (human genes are built in; any other organism comes from NCBI), then add your trace files on the right.")
+            st.info("Start by choosing a reference on the left (human genes by name; any other organism comes from NCBI), then add your trace files on the right.")
         elif reference is None:
             st.info("Now choose the reference on the left.")
         else:

@@ -38,7 +38,6 @@ Source: "{#StageDir}\python\*"; DestDir: "{app}\python"; Flags: recursesubdirs i
 Source: "{#StageDir}\SangerScope.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\SangerScope (with window).bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\packaging\windows\SangerScope.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#StageDir}\references.zip"; DestDir: "{app}"; Flags: ignoreversion nocompression
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\Terms_of_use.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -55,6 +54,8 @@ Filename: "{app}\python\pythonw.exe"; Parameters: "-m sangerscope app --exit-whe
 [InstallDelete]
 ; earlier versions installed the references as 53,000 separate files
 Type: filesandordirs; Name: "{app}\reference"
+; and later ones one archive; the sequences are now downloaded as they are used
+Type: files; Name: "{app}\references.zip"
 Type: filesandordirs; Name: "{app}\python\Lib\site-packages\sangerscope"
 
 [UninstallDelete]

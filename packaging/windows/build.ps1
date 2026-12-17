@@ -1,5 +1,5 @@
 # Builds the Windows installer: a private Python runtime with SangerScope and its
-# dependencies installed, packed with the reference sequences by Inno Setup.
+# dependencies installed, packed by Inno Setup.
 # Run from the repository root on Windows:  powershell -File packaging\windows\build.ps1
 # Requires Inno Setup 6 (iscc.exe on PATH or in its default folder).
 param(
@@ -45,9 +45,8 @@ if ($LASTEXITCODE -ne 0) { throw "SangerScope does not start in the embedded run
 # compile everything once so that the first start does not have to
 & "$python\python.exe" -m compileall -q "$python\Lib\site-packages" | Out-Null
 
-Write-Host "Packing the reference sequences into one archive"
-& "$python\python.exe" -c "import zipfile, pathlib; src = pathlib.Path(r'$root') / 'reference'; z = zipfile.ZipFile(r'$stage\references.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9); [z.write(p, p.name) for p in sorted(src.glob('*.fasta'))]; z.close(); print(len(z.namelist()), 'references')"
-if ($LASTEXITCODE -ne 0) { throw "packing the references failed" }
+# The human reference sequences are not packed: only their names are (in the package's assets),
+# and each sequence is downloaded the first time it is used and kept in ~\.sangerscope.
 
 Copy-Item (Join-Path $PSScriptRoot "SangerScope.bat") $stage
 Copy-Item (Join-Path $PSScriptRoot "SangerScope_with_window.bat") (Join-Path $stage "SangerScope (with window).bat")

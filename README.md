@@ -58,7 +58,7 @@ The bundled reference transcripts are read from the `reference` folder of the re
 
 # 2. How to Use
 1. Choose a reference sequence:<br>
-&nbsp;&nbsp;- **Human genes (built in):** search the bundled RefSeq transcripts by gene name or accession.<br>
+&nbsp;&nbsp;- **Human genes:** search 53,657 human RefSeq transcripts by gene name or accession. The installer does not carry their sequences: each transcript is downloaded the first time you use it (a few seconds) and kept on your computer, so it works offline afterwards.<br>
 &nbsp;&nbsp;- **Any organism (NCBI):** bacteria, viruses or any other organism. Search by organism and gene name (for example "Mycobacterium tuberculosis" and "rpoB"), or give the accession of a genome, plasmid or gene record (for example NC_045512.2) and pick a gene from its list. The gene is downloaded from NCBI with 500 bases on each side, turned to read forwards if it lies on the reverse strand, and numbered from its start codon. The protein effect uses the genetic code of the organism. Only the search words or the accession are sent to NCBI; trace files stay on your computer.<br>
 &nbsp;&nbsp;- **My saved references:** every gene downloaded from NCBI is kept on your computer (in the `.sangerscope/references` folder of your user folder) and works without internet afterwards.<br>
 &nbsp;&nbsp;- **My own file:** a FASTA (coding regions in upper case, everything else in lower case) or GenBank file.<br>
