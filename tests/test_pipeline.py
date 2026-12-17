@@ -249,3 +249,29 @@ def test_low_quality_trace_and_calls_are_flagged(synthetic):
     called = [v for v in result.variants if v.hgvs.startswith("c.81")]
     assert called and called[0].quality == "poor"
     assert any("quality" in note for note in called[0].quality_notes)
+
+
+def test_traces_of_another_gene_are_refused():
+    """Traces analysed against the wrong gene stop with a clear error instead of listing false variants."""
+    import random as _random
+
+    from sangerscope.analysis import AnalysisError, analyze
+    from synth import Edit, make_reads, make_reference
+
+    rng = _random.Random(5)
+    gene_a, gene_b = make_reference(rng), make_reference(rng)
+    fwd, rev = make_reads(gene_a, [Edit(200, 201, "T" if gene_a.sequence[200] != "T" else "C")], (60, 520), rng)
+    ref_a = Reference.from_bytes(gene_a_fasta(gene_a), "a.fasta")
+    result = analyze(ref_a, fwd, rev)
+    assert len(result.variants) == 1 and all(share > 0.95 for _, share in result.read_match)
+    with pytest.raises(AnalysisError, match="do not match the selected reference"):
+        analyze(Reference.from_bytes(gene_a_fasta(gene_b), "b.fasta"), fwd, rev)
+
+
+def gene_a_fasta(synthetic) -> bytes:
+    import tempfile, pathlib
+
+    with tempfile.TemporaryDirectory() as d:
+        path = pathlib.Path(d) / "r.fasta"
+        synthetic.write(path)
+        return path.read_bytes()

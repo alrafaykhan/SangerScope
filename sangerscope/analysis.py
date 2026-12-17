@@ -21,6 +21,14 @@ DEFAULT_DELINS_CUTOFF = 5
 DEFAULT_TRIM_WITHOUT_CONFIRM = 35
 MIN_SEQUENCE_LENGTH = 30
 MAX_GAP_OPEN_PENALTY = 1000
+#: Share of a trace's good-quality bases that must line up with the reference and agree with it.
+#: Traces of the gene chosen score close to 100% (variants included: a heterozygous base agrees
+#: with the reference allele); traces of another gene score below 50%. Below MIN_READ_MATCH the
+#: analysis stops with an error, so that no variants are listed; below WARN_READ_MATCH it warns.
+MIN_READ_MATCH = 0.60
+WARN_READ_MATCH = 0.85
+IUPAC = {"R": "AG", "Y": "CT", "S": "CG", "W": "AT", "K": "GT", "M": "AC",
+         "B": "CGT", "D": "AGT", "H": "ACT", "V": "ACG", "N": "ACGT"}
 
 
 class AnalysisError(Exception):
@@ -58,6 +66,36 @@ class Result:
     settings: Settings = field(default_factory=Settings)
     #: Quality summary of each analysed trace (see sangerscope.quality).
     trace_quality: list[TraceQuality] = field(default_factory=list)
+    #: (trace label, share of its good-quality bases that match the reference) for each loaded trace.
+    read_match: list[tuple[str, float]] = field(default_factory=list)
+
+
+def read_match(aligned_points: list[AlignedPoint], fwd: Trace | None, rev: Trace | None) -> list[tuple[str, float]]:
+    """For each trace, the share of its good-quality bases that line up with the reference and agree with it."""
+    out = []
+    for label, trace, attr in (("Forward trace", fwd, "fwd_char"), ("Reverse trace", rev, "rev_char")):
+        if trace is None or not trace.sequence_length:
+            continue
+        matches = 0
+        for ap in aligned_points:
+            base = getattr(ap, attr).upper()
+            ref = ap.ref_char.upper()
+            if base in (GAP, " ", "") or ref in (GAP, " ", ""):
+                continue
+            if base == ref or ref in IUPAC.get(base, ""):
+                matches += 1
+        out.append((label, min(1.0, matches / trace.sequence_length)))
+    return out
+
+
+def mismatch_message(matches: list[tuple[str, float]], reference_name: str) -> str:
+    parts = ", ".join(f"{label.lower()} {share:.0%}" for label, share in matches)
+    return (
+        f"These traces do not match the selected reference ({reference_name}): only a small part of the read "
+        f"lines up with it ({parts} of the good-quality bases; a trace of this gene matches almost completely). "
+        "Check that you chose the right gene and transcript, and that the files belong to this sample. "
+        "No variants are listed, because they would be wrong."
+    )
 
 
 def load_trace(data: bytes, settings: Settings, reverse: bool, trim: tuple[int, int] | None = None) -> Trace:
@@ -156,6 +194,21 @@ class Analysis:
                 "Hetero indel optimization mode is activated.\n"
                 "Higher gap opening penalty than default value is being used."
             )
+        matches = read_match(self.aligned_points, self.trimmed_fwd, self.trimmed_rev)
+        if matches and all(share < MIN_READ_MATCH for _, share in matches):
+            raise AnalysisError(mismatch_message(matches, self.reference.name.removesuffix(".fasta")))
+        for label, share in matches:
+            if share < MIN_READ_MATCH:
+                self._notify(
+                    f"{label} does not match the selected reference (only {share:.0%} of its good-quality bases "
+                    "line up with it): it may belong to another sample or gene. Its variants are not reliable."
+                )
+            elif share < WARN_READ_MATCH:
+                self._notify(
+                    f"Only {share:.0%} of the {label.lower()}'s good-quality bases match the reference. Check that "
+                    "you chose the right gene and transcript. A large insertion, or a read that runs past the end "
+                    "of the reference, also lowers this."
+                )
         result = Result(
             variants=list(variants),
             aligned_points=self.aligned_points,
@@ -172,6 +225,7 @@ class Analysis:
             fwd_range=(self.fwd_trace_start, self.fwd_trace_end),
             rev_range=(self.rev_trace_start, self.rev_trace_end),
             settings=self.settings,
+            read_match=matches,
         )
         assess(result)
         annotate(result)

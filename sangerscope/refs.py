@@ -9,6 +9,8 @@ the same files in the SangerScope repository, and kept on this computer for late
 from __future__ import annotations
 
 import gzip
+import http.client
+import hashlib
 import os
 import re
 import urllib.error
@@ -27,17 +29,37 @@ TIMEOUT = 60
 
 
 @lru_cache(maxsize=1)
-def _index() -> tuple[str, tuple[str, ...]]:
-    """(commit the sequences are taken from, sorted names) of the downloadable references."""
+def _index_full() -> tuple[str, tuple[str, ...], dict[str, str]]:
+    """(commit the sequences are taken from, sorted names, name -> fingerprint) of the downloadable references."""
     if not INDEX_PATH.is_file():
-        return "", ()
-    commit, names = "", []
+        return "", (), {}
+    commit, names, prints = "", [], {}
     for line in gzip.decompress(INDEX_PATH.read_bytes()).decode().splitlines():
         if line.startswith("# commit "):
             commit = line.split()[-1]
         elif line and not line.startswith("#"):
-            names.append(line)
-    return commit, tuple(sorted(names))
+            name, _, fingerprint = line.partition("\t")
+            names.append(name)
+            if fingerprint:
+                prints[name] = fingerprint
+    return commit, tuple(sorted(names)), prints
+
+
+def _index() -> tuple[str, tuple[str, ...]]:
+    """(commit the sequences are taken from, sorted names) of the downloadable references."""
+    commit, names, _ = _index_full()
+    return commit, names
+
+
+def _genuine(name: str, data: bytes) -> bool:
+    """Whether `data` is exactly the published file of `name` (its fingerprint matches the index).
+
+    A network filter or proxy can answer a download with its own page ("access blocked") instead of
+    the sequence; such a page, or a damaged copy, must never be used as a reference."""
+    expected = _index_full()[2].get(name)
+    if expected is None:
+        return data.lstrip().startswith(b">")
+    return hashlib.sha256(data).hexdigest()[:16] == expected
 
 
 def cache_dir() -> Path:
@@ -55,7 +77,10 @@ def _download(name: str) -> Reference:
     """The built-in reference `name`, from this computer's copy or downloaded once and kept."""
     path = cache_dir() / f"{name}.fasta"
     if path.is_file():
-        return Reference.from_file(path)
+        data = path.read_bytes()
+        if _genuine(name, data):
+            return Reference.from_bytes(data, f"{name}.fasta")
+        path.unlink(missing_ok=True)  # not the published sequence (blocked page, damaged copy): download again
     commit, names = _index()
     if name not in names:
         raise ReferenceError(f"Reference not found: {name}")
@@ -66,8 +91,11 @@ def _download(name: str) -> Reference:
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
                 data = response.read()
+            if not _genuine(name, data):
+                raise ReferenceError("the network returned something else than the sequence; a firewall or "
+                                     "web filter may block raw.githubusercontent.com")
             reference = Reference.from_bytes(data, f"{name}.fasta")
-        except (urllib.error.URLError, OSError, ReferenceError, ValueError) as ex:
+        except (urllib.error.URLError, OSError, ReferenceError, ValueError, http.client.HTTPException) as ex:
             last = ex
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
