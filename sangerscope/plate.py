@@ -10,7 +10,7 @@ import re
 
 _WELL = re.compile(r"(?:^|[_\-. ])([A-Pa-p])(0?[1-9]|1\d|2[0-4])(?=[_\-. ]|$)")
 
-LEVEL_COLOURS = {"good": "#16a34a", "check": "#eab308", "poor": "#dc2626", "failed": "#6b7280"}
+LEVEL_COLOURS = {"good": "#16a34a", "check": "#f97316", "poor": "#dc2626", "failed": "#6b7280"}
 LEVEL_NAMES = {"good": "Good", "check": "Check", "poor": "Poor", "failed": "Not analysed"}
 
 

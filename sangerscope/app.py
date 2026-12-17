@@ -582,8 +582,27 @@ def trim_panel(label: str, key: str, data: bytes) -> tuple[int, int] | None:
 
 # ----------------------------------------------------------------------------- results
 
-QUALITY = {"good": "🟢 Good", "check": "🟡 Check", "poor": "🔴 Poor"}
-PEAK_SHAPE = {"typical": "✅ typical", "check": "⚠️ check", "not typical": "❌ not typical"}
+QUALITY = {"good": "🟢 Good", "check": "🟠 Check", "poor": "🔴 Poor"}
+PEAK_SHAPE = {"typical": "🟢 typical", "check": "🟠 check", "not typical": "🔴 not typical"}
+
+
+def clinical_flag(value):
+    """A ClinVar or ACMG label with a coloured dot: 🔴 (likely) pathogenic, 🟠 uncertain or conflicting,
+    🟢 (likely) benign. Other labels (drug response, risk factor, none) are left as they are, and a mixed
+    assertion such as "Pathogenic/Uncertain" is not treated as pathogenic."""
+    if not value or value == "—":
+        return value
+    label = str(value).lower().replace("_", " ").split(" (")[0].strip()
+    terms = {part.strip() for part in label.split("/")}
+    if terms <= {"pathogenic", "likely pathogenic"}:
+        dot = "🔴"
+    elif terms <= {"benign", "likely benign"}:
+        dot = "🟢"
+    elif "uncertain" in label or "conflict" in label or label == "vus":
+        dot = "🟠"
+    else:
+        return value
+    return f"{dot} {value}"
 ZYGOSITY = {"hetero": "Heterozygous", "homo": "Homozygous"}
 FOUND_IN = {"Fwd, Rev": "Forward and reverse", "Fwd": "Forward only", "Rev": "Reverse only"}
 
@@ -968,9 +987,9 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
                         "Zygosity": ZYGOSITY.get(v.zygosity, v.zygosity),
                         "Signal quality": QUALITY[v.quality],
                         "Peak shape": PEAK_SHAPE.get(v.peak_shape, ""),
-                        **({"ACMG (automated)": v.acmg.classification if v.acmg else "—",
+                        **({"ACMG (automated)": clinical_flag(v.acmg.classification) if v.acmg else "—",
                             "ACMG points": v.acmg.points if v.acmg else "",
-                            "ClinVar": (v.acmg.clinvar if v.acmg else "") or "—"}
+                            "ClinVar": clinical_flag((v.acmg.clinvar if v.acmg else "") or "—")}
                            if any(x.acmg for x in variants) else {}),
                         "Found in": FOUND_IN.get(v.detected_in, v.detected_in),
                         **({"Resistance": f"{resistant[v.hgvs].drug}" if v.hgvs in resistant else "—"} if resistant else {}),
@@ -981,7 +1000,9 @@ def show_results(result: Result, fwd_name: str, rev_name: str) -> None:
             )
             st.caption(
                 "Click a row to look at that variant in the traces. Signal quality: 🟢 clean signal · "
-                "🟡 look at the trace before reporting · 🔴 do not report without repeating or confirming. "
+                "🟠 look at the trace before reporting · 🔴 do not report without repeating or confirming. "
+                "ACMG and ClinVar: 🔴 pathogenic or likely pathogenic · 🟠 uncertain significance or conflicting · "
+                "🟢 benign or likely benign. "
                 "Peak shape (heterozygous SNVs): whether the double peak looks like a real heterozygote — two "
                 "co-centred peaks of normal shape, above the background, not colour bleed-through. "
                 "ACMG (automated): classification by GeneBe (research use only), or SangerScope's partial scoring "
@@ -1732,8 +1753,8 @@ def batch_page() -> None:
                                 "Variant": r["variant"], "Protein effect": r["protein"],
                                 "Effect type": r["consequence"], "Zygosity": ZYGOSITY.get(r["zygosity"], r["zygosity"]),
                                 "Signal quality": QUALITY[r["quality"]], "Peak shape": PEAK_SHAPE.get(r["peak_shape"], ""),
-                                **({"ACMG (automated)": acmg_parts(r["acmg_automated"])[0],
-                                    "ACMG points": acmg_parts(r["acmg_automated"])[1], "ClinVar": r["clinvar"] or "—"}
+                                **({"ACMG (automated)": clinical_flag(acmg_parts(r["acmg_automated"])[0]),
+                                    "ACMG points": acmg_parts(r["acmg_automated"])[1], "ClinVar": clinical_flag(r["clinvar"] or "—")}
                                    if any(x["acmg_automated"] for x in listed) else {}),
                                 "Found in": FOUND_IN.get(r["detected_in"], r["detected_in"]),
                                 **({"Resistance": r.get("resistance") or "—"} if any(x.get("resistance") for x in listed) else {}),
