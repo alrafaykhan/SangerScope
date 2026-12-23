@@ -174,17 +174,13 @@ Run the tests with `pip install -e ".[test]"` and `pytest`.
 # 6. Utilized Libraries
 NumPy, Biopython (GenBank files), Streamlit and Plotly (browser interface), fpdf2 (PDF report)<br>
 
-# 7. Contact
-Found a bug, or have an idea to improve SangerScope? Please write to **alrafaykhan@gmail.com** or open an issue at [github.com/alrafaykhan/SangerScope/issues](https://github.com/alrafaykhan/SangerScope/issues).<br>
-For a bug report, please say what you did, what you expected and what happened, and attach the trace files (.ab1) if you can share them.<br>
-
-# 8. License and Acknowledgement
+# 7. License and Acknowledgement
 Copyright 2026. Rafay Khan and Young-gon Kim. All rights reserved.<br>
 SangerScope is distributed under the Apache License, Version 2.0 (see LICENSE and NOTICE).<br>
 The analysis method and the bundled reference sequences are derived from SnackVar by Young-gon Kim. If you use SangerScope in published work, please cite:<br>
 Kim YG, Kim MJ, Lee JS, Lee JA, Song JY, Cho SI, Park SS, Seong MW. SnackVar: An Open-Source Software for Sanger Sequencing Analysis Optimized for Clinical Use. J. Mol. Diagn. 2021;23:140-8. <br>
 
-# 9. Updates
+# 8. Updates
 **Ver. 1.0.0** (first release)<br>
 Browser interface for one sample or many samples (batch), and a command line tool <br>
 References: built-in human RefSeq transcripts with MANE Select marked, any organism from NCBI by organism and gene name or by accession, or your own FASTA/GenBank file <br>
@@ -201,3 +197,7 @@ Known-variant genotyping, coverage statement ("no variant detected in c.X to c.Y
 Drug-resistance mutations (WHO catalogue for M. tuberculosis; quinolone resistance in other bacteria) <br>
 Primer design (Primer3), CRISPR editing analysis (TIDE), history of issued reports, laboratory report layout <br>
 Windows installer, installation by one PowerShell line, installation on macOS and Linux by one terminal line, and a Docker image for laboratory servers <br>
+
+# 9. Contact
+Found a bug, or have an idea to improve SangerScope? Please write to **alrafaykhan@gmail.com** or open an issue at [github.com/alrafaykhan/SangerScope/issues](https://github.com/alrafaykhan/SangerScope/issues).<br>
+For a bug report, please say what you did, what you expected and what happened, and attach the trace files (.ab1) if you can share them.<br>
