@@ -51,6 +51,11 @@ st.set_page_config(
     page_icon=str(ICON_PATH) if ICON_PATH.is_file() else None,
     layout="wide",
     initial_sidebar_state="collapsed",
+    menu_items={
+        "Get help": "https://github.com/alrafaykhan/SangerScope#readme",
+        "Report a bug": "mailto:alrafaykhan@gmail.com?subject=SangerScope%20bug%20report",
+        "About": "SangerScope: Sanger sequencing analysis. Bug reports and suggestions: alrafaykhan@gmail.com",
+    },
 )
 
 
@@ -2031,6 +2036,7 @@ def footer() -> None:
     st.markdown(
         f'<div class="ss-foot">SangerScope {__version__} · runs on this computer; your files are not sent anywhere · '
         "results need interpretation by a qualified expert"
+        '<br>Bug reports and suggestions: <a href="mailto:alrafaykhan@gmail.com">alrafaykhan@gmail.com</a>'
         f"<br>{COPYRIGHT}</div>",
         unsafe_allow_html=True,
     )

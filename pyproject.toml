@@ -8,6 +8,7 @@ version = "1.0.0"
 description = "Analyse Sanger sequencing traces: variants, organism identification and CRISPR editing"
 readme = "README.md"
 license = { text = "Apache-2.0" }
+authors = [{ name = "Rafay Khan", email = "alrafaykhan@gmail.com" }]
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.24",
@@ -18,6 +19,10 @@ dependencies = [
     "fpdf2>=2.7",
     "primer3-py>=2.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/alrafaykhan/SangerScope"
+Issues = "https://github.com/alrafaykhan/SangerScope/issues"
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
