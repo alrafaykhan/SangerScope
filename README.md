@@ -14,6 +14,8 @@ It runs in the browser and from the command line.
 # 1. How to Run
 **Windows: the setup program.** Download `SangerScope-1.0.0-Setup.exe` from the [latest release](https://github.com/alrafaykhan/SangerScope/releases/latest) and double-click it. Nothing else needs to be installed. The setup is small (about 2 MB) and downloads SangerScope (about 150 MB) while it installs, so keep the internet connected.
 
+**Requires 64-bit Windows 10 (version 1803 or later) or Windows 11.** Windows 7, 8 and 8.1 are not supported.
+
 Because SangerScope is new and not yet code-signed, Windows first shows a blue warning screen. This is normal for new programs and does not mean SangerScope is harmful. Follow these four steps:
 
 <img src="fig/install_step1.png" width="640" alt="Step 1: on the blue Windows protected your PC screen, click More info">

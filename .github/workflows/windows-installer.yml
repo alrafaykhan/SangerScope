@@ -168,6 +168,21 @@ jobs:
             "uninstalled cleanly"
           }
 
+      - name: The small setup refuses a Windows that is too old
+        shell: pwsh
+        run: |
+          # the same setup, built to need a Windows build that does not exist yet
+          $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc /Q "/DAppVersion=0.0.0" "/DMinBuild=99999" "/DRepoRoot=$PWD" "/OC:\OldWindows" "/Ftest" packaging\windows\SangerScope-small.iss
+          if ($LASTEXITCODE -ne 0) { throw "the test setup was not built" }
+          $p = Start-Process C:\OldWindows\test.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=C:\OldWindowsApp", "/LOG=C:\OldWindows\test.log" -Wait -PassThru
+          Get-Content C:\OldWindows\test.log
+          if ($p.ExitCode -eq 0) { throw "the setup did not refuse" }
+          if (-not (Select-String -Path C:\OldWindows\test.log -SimpleMatch "SangerScope needs 64-bit Windows 10")) { throw "the message was not shown" }
+          if (Test-Path C:\OldWindowsApp) { throw "something was installed" }
+          "refused with exit code $($p.ExitCode)"
+
       - uses: actions/upload-artifact@v4
         id: upload
         with:
@@ -213,6 +228,8 @@ jobs:
           gh release view $tag *> $null
           $notes = @"
           ## Install on Windows
+          **Requires 64-bit Windows 10 (version 1803 or later) or Windows 11.** Windows 7, 8 and 8.1 are not supported.
+
           1. Download **$($setup.Name)** below and double-click it.
              The setup is small (about 2 MB) and downloads SangerScope (about 150 MB) while it installs, so keep the internet connected.
           2. Windows shows a blue **"Windows protected your PC"** screen. This is normal for new programs that are not yet code-signed and does not mean SangerScope is harmful. Click **More info**, then **Run anyway**, and install as usual.

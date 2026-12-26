@@ -6,6 +6,11 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
+; the oldest Windows build SangerScope is installed on: 17134 is Windows 10 version 1803, the first one offered with
+; tar.exe (Python itself needs Windows 8.1). The workflow raises it to test the message.
+#ifndef MinBuild
+  #define MinBuild "17134"
+#endif
 #define PayloadUrl "https://github.com/alrafaykhan/SangerScope/releases/download/program-files/SangerScope-" + AppVersion + "-Windows-portable.zip"
 
 [Setup]
@@ -64,6 +69,19 @@ var
 function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
 begin
   Result := True;
+end;
+
+// stops before anything is downloaded on a Windows that cannot run SangerScope
+function InitializeSetup: Boolean;
+var
+  Version: TWindowsVersion;
+begin
+  GetWindowsVersionEx(Version);
+  Result := (Version.Major > 10) or ((Version.Major = 10) and (Version.Build >= {#MinBuild}));
+  if not Result then
+    SuppressibleMsgBox('SangerScope needs 64-bit Windows 10 (version 1803 or later) or Windows 11.' + #13#10#13#10 +
+      'This computer has an older version of Windows, so SangerScope cannot be installed on it. ' +
+      'Nothing has been changed on this computer.', mbCriticalError, MB_OK, IDOK);
 end;
 
 function LocalPayload: String;

@@ -15,6 +15,10 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
+if ([Environment]::OSVersion.Version -lt [Version]"10.0.17134") {
+    throw "SangerScope needs 64-bit Windows 10 (version 1803 or later) or Windows 11."
+}
+
 $temp = $null
 if (-not $ZipPath) {
     Write-Host "Looking up the SangerScope package..."
